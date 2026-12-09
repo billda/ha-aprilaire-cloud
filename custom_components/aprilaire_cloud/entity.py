@@ -160,7 +160,20 @@ class AprilaireCloudEntity(CoordinatorEntity[AprilaireCloudDataUpdateCoordinator
         if model := status.get("model"):
             name_parts.append(model)
 
-        info = DeviceInfo(
+        # Built in one call: item assignment on DeviceInfo stops working in
+        # Home Assistant 2027.12. hw_version is omitted, not None, when unknown.
+        hardware = status.get("hardwareRev")
+        if hardware:
+            return DeviceInfo(
+                identifiers={(DOMAIN, device.device_id)},
+                manufacturer=MANUFACTURER,
+                name=" ".join(name_parts),
+                suggested_area=device.hierarchy.room_name,
+                model=status.get("model"),
+                sw_version=status.get("firmwareRev"),
+                hw_version=str(hardware),
+            )
+        return DeviceInfo(
             identifiers={(DOMAIN, device.device_id)},
             manufacturer=MANUFACTURER,
             name=" ".join(name_parts),
@@ -168,9 +181,6 @@ class AprilaireCloudEntity(CoordinatorEntity[AprilaireCloudDataUpdateCoordinator
             model=status.get("model"),
             sw_version=status.get("firmwareRev"),
         )
-        if hardware := status.get("hardwareRev"):
-            info["hw_version"] = str(hardware)
-        return info
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

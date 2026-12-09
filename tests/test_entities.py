@@ -36,6 +36,8 @@ from custom_components.aprilaire_cloud.humidifier import (
 from custom_components.aprilaire_cloud.models import SocketState
 from custom_components.aprilaire_cloud.number import AprilaireAlertLimitNumber
 from custom_components.aprilaire_cloud.profiles import (
+    CommandNotSupportedError,
+    CommandValidationError,
     SetAttachedHumidifierPower,
     SetAttachedHumidifierTarget,
     SetHighHumidityAlert,
@@ -365,6 +367,70 @@ def test_typed_write_errors_map_to_home_assistant_errors() -> None:
         raise_ha_write_error(AprilaireCloudWriteError("write failed"))
 
     assert write_failed.value.translation_key == "write_failed"
+
+    with pytest.raises(HomeAssistantError) as refused:
+        raise_ha_write_error(
+            CommandValidationError("auto mode requires a valid heat/cool deadband")
+        )
+
+    assert refused.value.translation_key == "request_refused"
+    assert refused.value.translation_placeholders == {
+        "reason": "auto mode requires a valid heat/cool deadband"
+    }
+
+    with pytest.raises(HomeAssistantError) as unsupported:
+        raise_ha_write_error(CommandNotSupportedError("temperature_patch_contract_unconfirmed"))
+
+    assert unsupported.value.translation_key == "write_failed"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "temperature_unit",
+        "current_temperature",
+        "target_temperature",
+        "target_temperature_low",
+        "target_temperature_high",
+    ],
+)
+def test_climate_provides_native_and_legacy_temperature_names(name: str) -> None:
+    """Both names must resolve to one property while pre-2026.11 cores are supported."""
+    members = vars(AprilaireThermostatClimateEntity)
+
+    assert isinstance(members[f"native_{name}"], property)
+    assert members[name] is members[f"native_{name}"]
+
+
+async def test_device_info_reports_hardware_revision_only_when_known(
+    hass,
+    enable_custom_integrations,
+    monkeypatch,
+) -> None:
+    """The hardware revision is set at construction and omitted when unreported."""
+    coordinator = await _bootstrap_thermostat_coordinator(hass, monkeypatch)
+    device_id = coordinator.data.supported_device_ids[0]
+    device = coordinator.data.devices[device_id]
+    entity = AprilaireThermostatClimateEntity(coordinator, device_id, "thermostat_pz1")
+
+    coordinator._devices[device_id] = replace(
+        device, device_status={**device.device_status, "hardwareRev": "B"}
+    )
+    coordinator.async_set_updated_data(coordinator._build_snapshot())
+    assert _device_info_value(entity.device_info, "hw_version") == "B"
+
+    status = {k: v for k, v in device.device_status.items() if k != "hardwareRev"}
+    coordinator._devices[device_id] = replace(device, device_status=status)
+    coordinator.async_set_updated_data(coordinator._build_snapshot())
+    assert _device_info_value(entity.device_info, "hw_version", "absent") == "absent"
+
+
+def _device_info_value(info, key: str, default=None):
+    """Read a DeviceInfo field from either the mapping or the dataclass form."""
+    if isinstance(info, dict):
+        return info.get(key, default)
+    value = getattr(info, key, default)
+    return default if type(value).__name__ in {"Undefined", "UndefinedType"} else value
 
 
 async def _bootstrap_thermostat_coordinator(hass, monkeypatch):

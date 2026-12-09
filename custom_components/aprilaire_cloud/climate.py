@@ -171,13 +171,19 @@ class AprilaireThermostatClimateEntity(AprilaireCloudEntity, ClimateEntity):
         return super().available and self._zone is not None
 
     @property
-    def temperature_unit(self) -> str:
+    def native_temperature_unit(self) -> str:
         """Return the thermostat temperature unit."""
         zone = self._zone
         return _ha_temperature_unit(
             zone.temperature_unit if zone else None,
             self.coordinator.hass.config.units.temperature_unit,
         )
+
+    # Home Assistant 2026.11 renamed the climate temperature members to
+    # `native_*` and drops the old names in 2027.11. Earlier versions read only
+    # the old names, so each one stays as an alias while they are supported.
+    # A class that provides both is read through the native name, unwarned.
+    temperature_unit = native_temperature_unit
 
     @property
     def supported_features(self) -> ClimateEntityFeature:
@@ -292,12 +298,14 @@ class AprilaireThermostatClimateEntity(AprilaireCloudEntity, ClimateEntity):
         return list(values) or None
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         """Return the current indoor temperature."""
         zone = self._zone
         if zone is None or zone.temperature_unit is None:
             return None
         return zone.current_temperature
+
+    current_temperature = native_current_temperature
 
     @property
     def current_humidity(self) -> float | None:
@@ -322,7 +330,7 @@ class AprilaireThermostatClimateEntity(AprilaireCloudEntity, ClimateEntity):
         return HA_ACTION_BY_STATUS.get(zone.operating_state)
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         """Return the single setpoint for heat or cool modes."""
         zone = self._zone
         if zone is None or zone.temperature_unit is None:
@@ -333,21 +341,27 @@ class AprilaireThermostatClimateEntity(AprilaireCloudEntity, ClimateEntity):
             return zone.cool_setpoint
         return None
 
+    target_temperature = native_target_temperature
+
     @property
-    def target_temperature_low(self) -> float | None:
+    def native_target_temperature_low(self) -> float | None:
         """Return the heat setpoint."""
         zone = self._zone
         if zone is None or zone.temperature_unit is None:
             return None
         return zone.heat_setpoint
 
+    target_temperature_low = native_target_temperature_low
+
     @property
-    def target_temperature_high(self) -> float | None:
+    def native_target_temperature_high(self) -> float | None:
         """Return the cool setpoint."""
         zone = self._zone
         if zone is None or zone.temperature_unit is None:
             return None
         return zone.cool_setpoint
+
+    target_temperature_high = native_target_temperature_high
 
     @property
     def fan_mode(self) -> str | None:
