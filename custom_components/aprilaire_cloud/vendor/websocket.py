@@ -293,7 +293,12 @@ class AprilaireLocationWebSocket:
             await self._async_ping_messages(ws)
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception as err:
+            LOGGER.warning(
+                "AprilAire WebSocket ping failed for location %s (%s); reconnecting",
+                self._location_id,
+                type(err).__name__,
+            )
             await ws.close()
             raise
 

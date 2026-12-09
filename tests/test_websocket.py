@@ -276,6 +276,105 @@ async def test_ping_loop_closes_socket_when_pong_is_missed(monkeypatch) -> None:
     assert ws.closed is True
 
 
+class BlockingUntilClosedWebSocket(DummyWebSocket):
+    """A subscribed socket whose receive blocks until the socket is closed."""
+
+    def __init__(self) -> None:
+        """Initialize scripted receive state."""
+        super().__init__()
+        self._acknowledged = False
+        self._closed_event = asyncio.Event()
+
+    async def __aenter__(self):
+        """Enter the socket context."""
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb) -> bool:
+        """Exit without suppressing failures."""
+        return False
+
+    async def receive(self, **kwargs):
+        """Acknowledge once, settle, then block like an idle live socket."""
+        if not self._acknowledged:
+            self._acknowledged = True
+            return SimpleNamespace(type=WSMsgType.TEXT, data='"Subscribed"')
+        if kwargs.get("timeout") is not None:
+            raise TimeoutError
+        await self._closed_event.wait()
+        return SimpleNamespace(type=WSMsgType.CLOSING, data=None)
+
+    async def close(self) -> None:
+        """Close the socket and release the blocked receive."""
+        await super().close()
+        self._closed_event.set()
+
+
+class SequencedSession:
+    """Session returning one scripted WebSocket per connection attempt."""
+
+    def __init__(self, *sockets) -> None:
+        """Store sockets in connection order."""
+        self.sockets = list(sockets)
+        self.connect_count = 0
+        self.reconnected = asyncio.Event()
+
+    def ws_connect(self, *args, **kwargs):
+        """Return the next scripted socket context."""
+        socket = self.sockets[min(self.connect_count, len(self.sockets) - 1)]
+        self.connect_count += 1
+        if self.connect_count > 1:
+            self.reconnected.set()
+        return socket
+
+
+class RenewalFailsOnceClient(DummyClient):
+    """Client whose first in-loop token check fails."""
+
+    def __init__(self) -> None:
+        """Initialize failure state."""
+        super().__init__()
+        self.expiry_checks = 0
+
+    async def async_token_expires_within(self, seconds: int) -> bool:
+        """Fail the first ping-loop renewal check, then stay healthy."""
+        self.expiry_checks += 1
+        if self.expiry_checks == 1:
+            raise RuntimeError("synthetic renewal failure")
+        return False
+
+
+async def test_ping_failure_unblocks_receive_and_reconnects(monkeypatch, caplog) -> None:
+    """A failed ping task must end the idle receive loop and reconnect."""
+    first = BlockingUntilClosedWebSocket()
+    second = SettledEmptyWebSocket()
+    session = SequencedSession(first, second)
+    states: list[SocketState] = []
+    manager = _manager(client=RenewalFailsOnceClient(), session=session, states=states)
+    monkeypatch.setattr(websocket_module, "WEBSOCKET_PING_INITIAL_DELAY_SECONDS", 0.01)
+    monkeypatch.setattr(websocket_module, "WEBSOCKET_INITIAL_IDLE_TIMEOUT", 0)
+    monkeypatch.setattr(websocket_module, "WEBSOCKET_RECONNECT_MIN_SECONDS", 0)
+    monkeypatch.setattr(websocket_module.random, "uniform", lambda *_: 0)
+
+    await manager.async_start()
+    try:
+        async with asyncio.timeout(2):
+            await session.reconnected.wait()
+        recovered = await manager.async_wait_for_initial_sync(2)
+    finally:
+        await manager.async_stop()
+
+    assert recovered is True
+    assert first.closed is True
+    assert session.connect_count == 2
+    assert any(
+        state.connected is False and state.last_error == "AprilaireCloudCommunicationError"
+        for state in states
+    )
+    assert "ping failed" in caplog.text
+    assert "RuntimeError" in caplog.text
+    assert "synthetic renewal failure" not in caplog.text
+
+
 async def test_bounded_collector_accepts_subscribed_empty_location() -> None:
     """The config-flow collector treats acknowledged idle as a valid empty burst."""
     client = DummyClient()
