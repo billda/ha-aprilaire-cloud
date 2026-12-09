@@ -56,16 +56,24 @@ If you are testing with a model other than the AprilAire E100W, please report:
 - whether an offline/recovery cycle changed only that device's availability
 
 Do not test a control that Home Assistant does not advertise. Thermostat
-setpoint writes are available only for exact `8920W`/`8920W_GS` contracts with
-`manage` access, exactly one reported zone, an explicit Fahrenheit thermostat
-display preference, native-Celsius values, exact `heat`/`cool` keys, and Home
-Assistant configured for Fahrenheit. Home Assistant performs display
-conversion. Celsius-display devices, Celsius-configured Home Assistant
-installations, legacy setpoint aliases, unknown models, multi-zone contracts,
-incomplete zone contracts, and read-only accounts must remain read-only.
+setpoint writes are available only for two contracts, both with `manage`
+access, native-Celsius values, and exact `heat`/`cool` keys:
 
-For the enabled beta contract, test only safe values within the reported
-40–90°F heat and 50–93°F cool ranges. Keep at least 3°F between targets and
+- exact `8920W`/`8920W_GS` models with exactly one reported zone, an explicit
+  Fahrenheit thermostat display preference, and Home Assistant configured for
+  Fahrenheit;
+- exact `6003`/`6003_GS` models, per reported zone, with an explicit display
+  preference and Home Assistant configured for that same unit.
+
+Home Assistant performs display conversion. Celsius-display 8920W devices, a
+Home Assistant unit system that differs from the thermostat display unit, a
+6003 without an explicit display unit, legacy setpoint aliases, unknown
+models, multi-zone 8920W contracts, incomplete zone contracts, and read-only
+accounts must remain read-only.
+
+For the enabled beta contracts, test only safe values within the reported
+40–90°F heat and 50–93°F cool ranges (4.5–32.0°C and 10.0–33.5°C on a
+Celsius-display 6003). Keep at least 3°F between targets and
 restore the original targets and schedule/hold state after testing. Setpoint
 changes during a schedule may put the thermostat into a temporary hold.
 

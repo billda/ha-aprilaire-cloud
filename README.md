@@ -23,11 +23,11 @@ This project is unofficial and is not affiliated with AprilAire.
 | --- | --- |
 | Platform | Home Assistant custom integration via HACS |
 | Cloud | `aprilaire.io` |
-| Device focus | Capability-matched AprilAire dehumidifiers and beta 8920W thermostat support |
+| Device focus | Capability-matched AprilAire dehumidifiers and beta 8920W and 6003 thermostat support |
 | Setup style | UI-only config entry |
 | Update model | WebSocket-first with bounded REST fallback |
 | Multi-device support | Yes, across multiple locations on one account |
-| Tested live | E100W by the maintainer; selected 8920W behavior by community testers |
+| Tested live | E100W by the maintainer; selected 8920W and 6003 behavior by community testers |
 
 ## Highlights
 
@@ -89,11 +89,25 @@ cool 50–93°F), and rejects a pair with less than 3°F separation without movi
 the companion target. A setpoint change made while a schedule is active may
 cause the thermostat to enter a temporary hold until the next schedule period.
 
-Celsius-display setpoint writes, Home Assistant installations configured for
-Celsius, legacy setpoint-key aliases, all multi-zone contracts, and unknown
-models remain read-only. The integration does not infer temperature units from
-numeric thresholds. Home Assistant performs presentation conversion for the
-native-Celsius values.
+Setpoint writes are also enabled for an exact `6003` or `6003_GS` zone-control
+API model with `manage` access, on every reported zone, when the thermostat
+display preference is explicit and Home Assistant is configured for that same
+unit. Each zone sends only its own atomic `heat`/`cool` pair. The setpoint grid
+follows the display preference: a Fahrenheit display uses the whole-Fahrenheit
+grid and limits above, and a Celsius display uses a 0.5°C grid with those
+limits snapped inward (heat 4.5–32.0°C; cool 10.0–33.5°C). On a 6003 the 3°F
+separation applies only while the zone is in auto; in heat or cool mode the
+inactive target is sent back unchanged. The integration refuses to switch a
+6003 zone to auto while its stored pair is closer than 3°F. A 6003 can report
+an accepted change a few seconds late, so an unmatched 6003 setpoint stays
+pending instead of being treated as rejected.
+
+Celsius-display 8920W setpoint writes, a Home Assistant unit system that
+differs from the thermostat display unit, legacy setpoint-key aliases,
+multi-zone 8920W contracts, a 6003 without an explicit display unit, and
+unknown models remain read-only. The integration does not infer temperature
+units from numeric thresholds. Home Assistant performs presentation conversion
+for the native-Celsius values.
 
 An explicitly installed thermostat-attached humidifier receives one
 thermostat-global humidifier entity rather than being assigned to an arbitrary
@@ -227,19 +241,22 @@ Depending on device payloads, the integration may expose:
 
 Each supported thermostat creates one `climate` entity per reported zone.
 
-For a confirmed 8920W contract and `manage` account access:
+For a confirmed 8920W or 6003 contract and `manage` account access:
 
 - set HVAC mode to off, heat, cool, or heat/cool auto
 - set fan mode
-- set hold/preset mode
-- set heat and cool targets when exactly one zone explicitly reports the
-  Fahrenheit-display/native-Celsius `heat`/`cool` contract and Home Assistant
-  is configured for Fahrenheit
+- set hold/preset mode when the zone reports the captured hold key
+- on an 8920W, set heat and cool targets when exactly one zone explicitly
+  reports the Fahrenheit-display/native-Celsius `heat`/`cool` contract and
+  Home Assistant is configured for Fahrenheit
+- on a 6003, set heat and cool targets per zone when the display preference is
+  explicit and Home Assistant is configured for that same unit
 
-Setpoint changes use whole-Fahrenheit steps, carry forward the latest locally
+Setpoint changes use the thermostat's display grid (whole-Fahrenheit steps, or
+0.5°C steps on a Celsius-display 6003), carry forward the latest locally
 requested or authoritative companion target, and fail locally if the resulting
-pair violates the captured limits or 3°F deadband. The integration does not
-imitate the app's automatic companion movement. Schedule editing and
+pair violates the captured limits or an applicable 3°F deadband. The
+integration does not imitate the app's automatic companion movement. Schedule editing and
 emergency-heat writes remain disabled. An
 explicitly installed attached humidifier can expose power and humidity-target
 controls plus reported water-panel service state. Other attached IAQ equipment
