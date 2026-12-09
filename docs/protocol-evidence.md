@@ -40,6 +40,7 @@ device, location, room, sensor, firmware, and hardware values were replaced.
 | [Issue 9](https://github.com/billda/ha-aprilaire-cloud/issues/9) | Reporter's own client; Healthy Air app unknown | Two-zone 6003 (`PZ1`, `SZ2`) / hardware B, firmware 2.02.2, GS 4.14; Fahrenheit display | A partial `PATCH` of one zone key (`thermostatSZ2`) changes only that zone, shown by a before/after/restore read of both zones; the written cool value was a whole-°F setpoint as two-decimal Celsius (`26.11` = 79°F); zone status routes take `PZ1`/`SZ2`; `DeviceSettings` frames carry one zone key each; a manual change enters a temporary hold reported as a `hold` object |
 | [Issue 18](https://github.com/billda/ha-aprilaire-cloud/issues/18) | Home Assistant 2026.11.0; Healthy Air app unknown | Multiple S86WMUPR thermostats / firmware 1.8.6 | Reporter-tested with a local patch on integration 0.4.0b5: status `tempSensors` readings are native Celsius even with a Fahrenheit display, and no protocol unit field is reported. No raw capture was posted, and no write behavior was tested |
 | [PR 13](https://github.com/billda/ha-aprilaire-cloud/pull/13) and [PR 17](https://github.com/billda/ha-aprilaire-cloud/pull/17) contributor tests | Home Assistant 2026.11.1; Healthy Air app unknown | Two-zone 6003 / firmware 2.02.2, GS 4.14; Celsius display | Contributor-reported live tests through this integration's code: atomic `heat`/`cool` pair writes per zone on `PZ1` and `SZ2`, a 0.5°C setpoint grid, a heat-mode pair only 0.5°C apart accepted (21.5/22.0), and settings echoes arriving 2–7 s after the write. No sanitized raw capture was posted |
+| [Issue 9 v0.4.0 report](https://github.com/billda/ha-aprilaire-cloud/issues/9#issuecomment-7559928889) | Integration 0.4.0; Home Assistant 2026.12.1; Healthy Air app unknown | Two-zone 6003 (`PZ1`, `SZ2`) / firmware 2.02.2, GS 4.14; normally Celsius display, switched to Fahrenheit for one run | Contributor live test with the released integration. The display unit comes from each zone's `scale`. Celsius display: 0.5°C pair writes per zone applied, confirmed by WebSocket in 4 s or by the REST fallback in 8 s, with the other zone unchanged. Fahrenheit display: whole-°F pairs as two-decimal Celsius (`23.33`, `22.22`) applied and were confirmed by WebSocket in 2–3 s; a 77°F heat request against a 79°F cool target sent and stored 77/80°F (`25` / `26.66`); a switch to auto with a stored 72/73°F pair was refused locally. No write created a temporary hold. Switching `scale` C→F re-snaps stored targets to whole °F as truncated two-decimal Celsius (22.5 → `22.77`); F→C floors to the 0.5°C grid (`22.77` → 22.5) |
 | Android APK inspection | Healthy Air Android 2.23.58 | Not device-specific | Cognito configuration, REST/WebSocket route names, and the existence of an account `/login` route |
 
 The listed iOS 2.27.16 release was not decompiled or captured for this work and
@@ -139,7 +140,7 @@ observed settings key for that device. Missing or unknown access is read-only.
 | 8920W heat/cool setpoints | PATCH keys/unit/pair/precision `captured` plus reporter `fork_code`; app limits/deadband/hold behavior `live_confirmed` | Enabled only for exact `8920W`/`8920W_GS`, `manage` access, exactly one reported zone, explicit Fahrenheit display preference, native-Celsius values, exact numeric `heat`/`cool` keys, and Home Assistant configured for Fahrenheit. Requests snap to whole °F, enforce separate reported limits, and send both values atomically. A single changed target that would break the 3°F gap moves the unchanged companion to exactly 3°F away; a request that changes both targets into the gap, or would move the companion out of range, is rejected. Other contracts stay read-only |
 | S86WMUPR temperature | Reporter-tested (issue 18); no capture | The exact `S86WMUPR` identifier uses the native-Celsius read contract so temperatures are exposed. Mode, fan, hold, and setpoint writes stay disabled |
 | 6003 temperature and mode/fan control | Contributor live use (PR 13); not separately captured | Exact `6003`/`6003_GS` identifiers use the native-Celsius read contract and the 8920W mode and fan value sets, enabled only when the zone reports the same string keys. Hold stays unavailable unless the zone reports the captured `holdType` key; the 6003's `hold` object is not written |
-| 6003 heat/cool setpoints | Per-zone routing and whole-°F wire value `captured` (issue 9); pair writes, 0.5°C grid, single-mode behavior, and delayed echo contributor live-tested on a Celsius display (PR 13/17); Fahrenheit-display pair writes and the limits are `inferred` from those two sources and the 8920W contract | Enabled only for exact `6003`/`6003_GS`, `manage` access, numeric `heat`/`cool` keys in every reported zone, an explicit display preference, and Home Assistant configured for that same unit. Each zone sends only its own pair. The grid follows the display preference: whole °F, or 0.5°C with the limits snapped inward (heat 4.5–32.0°C; cool 10.0–33.5°C). The 3°F gap applies only in auto, where a single changed target moves the companion (3°F on the whole-°F grid, 2.0°C on the 0.5°C grid); a switch to auto is refused while the stored pair is closer than 3°F; an unmatched echo stays pending rather than rejected |
+| 6003 heat/cool setpoints | Per-zone routing and whole-°F wire value `captured` (issue 9); pair writes, both grids, the companion move, single-mode behavior, and delayed echo contributor live-tested with the released integration on both display settings (PR 13/17 and the issue 9 v0.4.0 report); the limits are `inferred` from the 8920W contract | Enabled only for exact `6003`/`6003_GS`, `manage` access, numeric `heat`/`cool` keys in every reported zone, an explicit display preference, and Home Assistant configured for that same unit. Each zone sends only its own pair. The grid follows the display preference: whole °F, or 0.5°C with the limits snapped inward (heat 4.5–32.0°C; cool 10.0–33.5°C). The 3°F gap applies only in auto, where a single changed target moves the companion (3°F on the whole-°F grid, 2.0°C on the 0.5°C grid); a switch to auto is refused while the stored pair is closer than 3°F; an unmatched echo stays pending rather than rejected |
 | Attached central humidifier power/target | `live_confirmed` community report and issue 8 | One thermostat-global entity, enabled only when installation/settings are explicit; target range is 10–50%: the cloud rejects values above 50% (`live_confirmed`), and 10% is the official app's lower limit from the issue 8 report (cloud behavior below it is untested) |
 | Attached humidifier water panel | `live_confirmed` community report | Remaining/service state exposed only when reported |
 | Other thermostat-attached IAQ equipment | Captured/community schema | Read-only status/service entities when installation is explicit |
@@ -182,14 +183,13 @@ Celsius `scale` keeps an 8920W read-only, and a setup unit always wins over
   disabled.
 - Multi-zone setpoint write routing is captured only for the 6003. Multi-zone
   8920W setpoint writes remain disabled.
-- A Fahrenheit-display 6003 pair write through this integration has not been
-  live-tested. The grid comes from the issue 9 capture and the pair shape from
-  the Celsius-display tests on the same firmware.
+- Fahrenheit-display 6003 pair writes have one end-to-end run, on a
+  normally-Celsius thermostat switched to Fahrenheit. A run on a thermostat
+  that is natively set to Fahrenheit is still welcome.
 - The 6003 limits are assumed to match the 8920W app limits, and the
   Celsius-grid limits are those limits snapped inward. Neither is captured.
-- Whether a real 6003 reports its display preference in device setup or only
-  as a zone `scale` is not captured. Without either, its setpoints stay
-  read-only.
+- A real 6003 reports its display preference as `scale` in each zone's
+  settings. Without it, or a unit in device setup, setpoints stay read-only.
 - What a 6003 does when switched to auto with a stored pair closer than 3°F is
   unknown, so the integration refuses that mode change.
 - 6003 fan writes reuse the 8920W value set and are not separately captured.
@@ -200,9 +200,9 @@ Celsius `scale` keeps an 8920W read-only, and a setup unit always wins over
   integration therefore computes the companion locally and always sends a
   valid pair. Which side counts as changed is decided on the display grid.
 - The 3°F companion move is `live_confirmed` through this integration on an
-  8920W_GS. The 2.0°C move on a Celsius-display 6003 is contributor
-  live-tested (PR 17); the 3°F move on a Fahrenheit-display 6003 is `inferred`
-  from the 8920W result.
+  8920W_GS. The 2.0°C move on a Celsius-display 6003 and the 3°F move on a
+  Fahrenheit-display 6003 are contributor live-tested (PR 17 and the issue 9
+  v0.4.0 report).
 - The Celsius deadband may be 1.5°C: the issue 8 reporter observed that in
   the official app on an 8920W. The Celsius grid here uses 2.0°C, the smallest
   0.5°C step that is at least 3°F, which is never narrower than the app allows
