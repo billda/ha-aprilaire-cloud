@@ -579,6 +579,40 @@ def test_unknown_thermostat_model_does_not_treat_display_preference_as_native_un
     assert zone.temperature_unit is None
 
 
+def test_s86wmupr_reads_native_celsius_but_stays_read_only() -> None:
+    """Issue 18: the S86WMUPR gains typed temperatures without any write contract."""
+    record = _record(
+        build_thermostat_hierarchy(),
+        THERMOSTAT_DEVICE_ID,
+        [
+            build_device_status(THERMOSTAT_DEVICE_ID, model="S86WMUPR"),
+            build_thermostat_setup(),
+            _fixture("thermostat_8920w_settings.json"),
+            _fixture("thermostat_8920w_zone_status.json"),
+        ],
+    )
+    profile = get_profile(record.profile_key)
+    assert profile is not None
+    normalized = cast(NormalizedThermostatState, profile.normalize(record))
+    zone = normalized.zones["PZ1"]
+
+    assert zone.current_temperature == 21
+    assert zone.temperature_unit == "C"
+    assert normalized.temperature_unit == "C"
+    commands = profile.capabilities(record).commands
+    for command_type in (
+        CommandType.THERMOSTAT_MODE,
+        CommandType.THERMOSTAT_FAN,
+        CommandType.THERMOSTAT_HOLD,
+        CommandType.THERMOSTAT_SETPOINTS,
+    ):
+        assert commands[command_type].writable is False
+    with pytest.raises(CommandNotSupportedError):
+        profile.encode_command(record, SetThermostatSetpoints(zone="PZ1", heat=21))
+    with pytest.raises(CommandNotSupportedError):
+        profile.encode_command(record, SetThermostatMode(zone="PZ1", mode="cool"))
+
+
 def test_attached_humidifier_fixture_has_global_exact_codecs() -> None:
     """The attached humidifier contract is global and uses captured keys exactly."""
     settings = _fixture("thermostat_8920w_settings.json")

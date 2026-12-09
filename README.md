@@ -109,8 +109,10 @@ pending instead of being treated as rejected.
 Celsius-display 8920W setpoint writes, a Home Assistant unit system that
 differs from the thermostat display unit, legacy setpoint-key aliases,
 multi-zone 8920W contracts, a 6003 without an explicit display unit, and
-unknown models remain read-only. The integration does not infer temperature
-units from numeric thresholds. Home Assistant performs presentation conversion
+unknown models remain read-only. An exact `S86WMUPR` model reports its
+temperatures through the same native-Celsius read contract and is otherwise
+read-only. The integration does not infer temperature units from numeric
+thresholds. Home Assistant performs presentation conversion
 for the native-Celsius values.
 
 An explicitly installed thermostat-attached humidifier receives one

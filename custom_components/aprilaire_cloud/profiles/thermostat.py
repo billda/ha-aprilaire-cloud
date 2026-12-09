@@ -72,6 +72,10 @@ _CONFIRMED_8920W_HOLDS = ("none", "temporary", "permanent", "vacation")
 _CONFIRMED_8920W_MODELS = frozenset({"8920W", "8920W_GS"})
 _CONFIRMED_6003_MODELS = frozenset({"6003", "6003_GS"})
 _CONFIRMED_THERMOSTAT_MODELS = _CONFIRMED_8920W_MODELS | _CONFIRMED_6003_MODELS
+# Exact models whose readings are reporter-tested as native Celsius (issue 18)
+# but whose write contracts are not confirmed. They gain typed telemetry only.
+_NATIVE_CELSIUS_READ_ONLY_MODELS = frozenset({"S86WMUPR"})
+_NATIVE_CELSIUS_MODELS = _CONFIRMED_THERMOSTAT_MODELS | _NATIVE_CELSIUS_READ_ONLY_MODELS
 _CONFIRMED_8920W_NATIVE_TEMPERATURE_UNIT = "C"
 _CONFIRMED_8920W_DISPLAY_TEMPERATURE_UNIT = "F"
 _CONFIRMED_8920W_HEAT_RANGE_F = (40, 90)
@@ -440,7 +444,7 @@ def _native_temperature_unit(
     status: dict[str, Any],
 ) -> str | None:
     """Return a native payload unit, never a display-preference fallback."""
-    if _thermostat_model(record) in _CONFIRMED_THERMOSTAT_MODELS:
+    if _thermostat_model(record) in _NATIVE_CELSIUS_MODELS:
         return _CONFIRMED_8920W_NATIVE_TEMPERATURE_UNIT
     return explicit_temperature_unit(settings, status)
 
