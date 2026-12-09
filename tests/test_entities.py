@@ -78,6 +78,7 @@ from .common import (
     build_iaq_status,
     build_thermostat_hierarchy,
     build_thermostat_settings,
+    build_thermostat_setup,
     build_two_location_hierarchy,
     build_user,
 )
@@ -494,6 +495,52 @@ async def test_setpoints_stay_read_only_when_home_assistant_uses_celsius(
     assert ClimateEntityFeature.TARGET_TEMPERATURE not in entity.supported_features
     assert ClimateEntityFeature.TARGET_TEMPERATURE_RANGE not in entity.supported_features
     assert entity.target_temperature_step is None
+
+
+@pytest.mark.parametrize(
+    ("display_unit", "ha_units", "writable", "step", "bounds"),
+    [
+        ("C", METRIC_SYSTEM, True, 0.5, (4.5, 33.5)),
+        ("F", US_CUSTOMARY_SYSTEM, True, 1, ((40 - 32) * 5 / 9, (93 - 32) * 5 / 9)),
+        ("C", US_CUSTOMARY_SYSTEM, False, None, None),
+        ("F", METRIC_SYSTEM, False, None, None),
+    ],
+)
+async def test_6003_setpoints_require_home_assistant_to_match_the_display_unit(
+    hass,
+    enable_custom_integrations,
+    monkeypatch,
+    display_unit,
+    ha_units,
+    writable,
+    step,
+    bounds,
+) -> None:
+    """A multizone 6003 advertises setpoints only on its own display grid."""
+    coordinator = await _bootstrap_thermostat_coordinator(hass, monkeypatch)
+    device_id = coordinator.data.supported_device_ids[0]
+    device = coordinator.data.devices[device_id]
+    settings = build_thermostat_settings()
+    for zone_key in ("thermostatPZ1", "thermostatSZ2", "thermostatSZ3"):
+        settings[zone_key] = {"mode": "heat", "heat": 20, "cool": 24, "fan": "auto"}
+    setup = build_thermostat_setup()
+    setup["thermostat"]["temperatureUnit"] = display_unit
+    coordinator._devices[device_id] = replace(
+        device,
+        device_status={**device.device_status, "model": "6003"},
+        device_settings=settings,
+        device_setup=setup,
+    )
+    coordinator.async_set_updated_data(coordinator._build_snapshot())
+    hass.config.units = ha_units
+    entity = AprilaireThermostatClimateEntity(coordinator, device_id, "thermostat_sz2")
+    entity.hass = hass
+
+    advertised = ClimateEntityFeature.TARGET_TEMPERATURE in entity.supported_features
+    assert advertised is writable
+    assert entity.target_temperature_step == step
+    if bounds is not None:
+        assert (entity.min_temp, entity.max_temp) == pytest.approx(bounds)
 
 
 async def test_thermostat_action_uses_separate_status_fields_in_priority_order(

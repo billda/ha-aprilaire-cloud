@@ -139,6 +139,7 @@ class CommandCapability:
     maximum: float | None = None
     step: float | None = None
     unit: str | None = None
+    display_unit: str | None = None
     allowed_values: tuple[str, ...] = ()
 
 

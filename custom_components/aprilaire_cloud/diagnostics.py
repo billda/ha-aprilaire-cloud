@@ -78,6 +78,7 @@ def _profile_diagnostics(device: DeviceRecord) -> dict[str, Any]:
                 "evidence": capability.evidence.value,
                 "unavailable_reason": capability.unavailable_reason,
                 "unit": capability.unit,
+                "display_unit": capability.display_unit,
             }
             for command, capability in (capabilities.commands.items() if capabilities else ())
         },

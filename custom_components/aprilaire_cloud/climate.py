@@ -51,6 +51,11 @@ RAW_MODE_BY_HA_MODE = {
     HVACMode.HEAT_COOL: "auto",
 }
 
+HA_UNIT_BY_DISPLAY_UNIT = {
+    "C": UnitOfTemperature.CELSIUS,
+    "F": UnitOfTemperature.FAHRENHEIT,
+}
+
 HA_MODE_BY_RAW_MODE = {
     "off": HVACMode.OFF,
     "heat": HVACMode.HEAT,
@@ -196,19 +201,19 @@ class AprilaireThermostatClimateEntity(AprilaireCloudEntity, ClimateEntity):
         return profile.capabilities(device).commands.get(CommandType.THERMOSTAT_SETPOINTS)
 
     def _setpoints_writable_in_ha(self) -> bool:
-        """Return whether this beta contract is safe in HA's configured unit system."""
+        """Return whether HA's unit system matches the thermostat's setpoint grid.
+
+        Requests reach the profile in native Celsius and are snapped to the
+        thermostat's display grid. Writes are advertised only when Home
+        Assistant uses that same unit, so a value picked in HA is a grid value.
+        """
         capability = self._setpoint_capability()
         return (
             capability is not None
             and capability.writable
-            and (
-                (
-                    self.device is not None
-                    and self.device.device_status.get("model") in {"6003", "6003_GS"}
-                )
-                or self.coordinator.hass.config.units.temperature_unit
-                == UnitOfTemperature.FAHRENHEIT
-            )
+            and capability.display_unit in HA_UNIT_BY_DISPLAY_UNIT
+            and HA_UNIT_BY_DISPLAY_UNIT[capability.display_unit]
+            == self.coordinator.hass.config.units.temperature_unit
         )
 
     @property
@@ -237,14 +242,11 @@ class AprilaireThermostatClimateEntity(AprilaireCloudEntity, ClimateEntity):
 
     @property
     def target_temperature_step(self) -> float | None:
-        """Return the captured grid in HA's configured Fahrenheit unit."""
-        if not self._setpoints_writable_in_ha():
+        """Return the thermostat's display grid in HA's matching unit."""
+        capability = self._setpoint_capability()
+        if capability is None or not self._setpoints_writable_in_ha():
             return None
-        return (
-            0.5
-            if self.coordinator.hass.config.units.temperature_unit == UnitOfTemperature.CELSIUS
-            else 1
-        )
+        return 0.5 if capability.display_unit == "C" else 1
 
     def _allowed_values(self, command_type: CommandType) -> tuple[str, ...]:
         """Return profile-confirmed enum values for this device."""
@@ -388,7 +390,9 @@ class AprilaireThermostatClimateEntity(AprilaireCloudEntity, ClimateEntity):
 
         if heat is None and cool is None:
             raise HomeAssistantError("No supported thermostat setpoint was provided")
-        await self._async_execute(SetThermostatSetpoints(zone=self._zone_key, heat=heat, cool=cool))
+        await self._async_execute(
+            SetThermostatSetpoints(zone=self._zone_key, heat=heat, cool=cool)
+        )
 
     async def async_set_fan_mode(self, fan_mode: str) -> None:
         """Set the thermostat fan mode."""
@@ -399,7 +403,9 @@ class AprilaireThermostatClimateEntity(AprilaireCloudEntity, ClimateEntity):
     async def async_set_preset_mode(self, preset_mode: str) -> None:
         """Set the thermostat hold mode."""
         if preset_mode not in PRESET_MODES:
-            raise HomeAssistantError(f"Unsupported AprilAire thermostat preset mode: {preset_mode}")
+            raise HomeAssistantError(
+                f"Unsupported AprilAire thermostat preset mode: {preset_mode}"
+            )
         await self._async_execute(SetThermostatHold(zone=self._zone_key, hold=preset_mode))
 
     async def _async_execute(self, command: DeviceCommand) -> None:

@@ -119,3 +119,126 @@ def test_auto_requires_numeric_companion_before_changing_mode():
     record = replace(thermostat(), device_settings={"thermostatPZ1": {"mode": "heat", "heat": 21}})
     with pytest.raises(CommandNotSupportedError):
         ThermostatProfile().encode_command(record, SetThermostatMode("PZ1", mode="auto"))
+
+
+def fahrenheit(value):
+    return round((value - 32) * 5 / 9, 2)
+
+
+def two_zone_6003(*, setup_unit=None, scales=("F", "F"), modes=("heat", "cool")):
+    """Return a synthetic two-zone 6003 with whole-Fahrenheit stored values."""
+    zones = {}
+    for key, scale, mode in zip(("thermostatPZ1", "thermostatSZ2"), scales, modes, strict=True):
+        zones[key] = {"mode": mode, "fan": "auto", "heat": fahrenheit(68), "cool": fahrenheit(76)}
+        if scale is not None:
+            zones[key]["scale"] = scale
+    setup = {"type": "thermostat", "thermostat": {}}
+    if setup_unit is not None:
+        setup["thermostat"]["temperatureUnit"] = setup_unit
+    return replace(thermostat(), device_settings=zones, device_setup=setup)
+
+
+def setpoint_capability(record):
+    from custom_components.aprilaire_cloud.profiles import CommandType
+
+    return ThermostatProfile().capabilities(record).commands[CommandType.THERMOSTAT_SETPOINTS]
+
+
+@pytest.mark.parametrize(
+    ("requested_f", "wire"),
+    [(70, 21.11), (71, 21.67), (72, 22.22), (73, 22.78), (74, 23.33)],
+)
+def test_fahrenheit_display_6003_stays_on_the_whole_fahrenheit_grid(requested_f, wire):
+    # Issue 9: a Fahrenheit-display 6003 stores 79F as 26.11, not a 0.5C value.
+    result = ThermostatProfile().encode_command(
+        two_zone_6003(), SetThermostatSetpoints("PZ1", heat=(requested_f - 32) * 5 / 9)
+    )
+    assert result.payload == {"thermostatPZ1": {"heat": wire, "cool": fahrenheit(76)}}
+
+
+def test_fahrenheit_display_6003_writes_only_the_requested_zone():
+    result = ThermostatProfile().encode_command(
+        two_zone_6003(), SetThermostatSetpoints("SZ2", cool=fahrenheit(79))
+    )
+    assert result.payload == {"thermostatSZ2": {"heat": fahrenheit(68), "cool": 26.11}}
+
+
+def test_fahrenheit_display_6003_capability_reports_its_grid():
+    capability = setpoint_capability(two_zone_6003())
+    assert capability.writable is True
+    assert capability.display_unit == "F"
+    assert capability.step == pytest.approx(5 / 9)
+
+
+def test_celsius_display_6003_capability_reports_half_degree_grid_limits():
+    capability = setpoint_capability(two_zone_6003(scales=("C", "C")))
+    assert capability.writable is True
+    assert capability.display_unit == "C"
+    assert (capability.minimum, capability.maximum, capability.step) == (4.5, 33.5, 0.5)
+
+
+def test_celsius_scale_without_setup_unit_uses_half_degree_grid():
+    result = ThermostatProfile().encode_command(
+        two_zone_6003(scales=("C", "C")), SetThermostatSetpoints("PZ1", heat=21.74)
+    )
+    assert result.payload["thermostatPZ1"]["heat"] == 21.5
+
+
+@pytest.mark.parametrize(("label", "requested", "resolved"), [("heat", 4.45, 4.5), ("cool", 33.8, 33.5)])
+def test_celsius_grid_never_rounds_past_the_reported_limits(label, requested, resolved):
+    record = two_zone_6003(scales=("C", "C"))
+    result = ThermostatProfile().encode_command(
+        record, SetThermostatSetpoints("PZ1", **{label: requested})
+    )
+    assert result.payload["thermostatPZ1"][label] == resolved
+
+
+@pytest.mark.parametrize("scales", [(None, None), ("F", "C"), ("F", None), ("K", "K")])
+def test_6003_without_one_explicit_display_unit_keeps_setpoints_read_only(scales):
+    from custom_components.aprilaire_cloud.profiles import SetThermostatMode
+
+    record = two_zone_6003(scales=scales)
+    capability = setpoint_capability(record)
+    assert capability.writable is False
+    assert capability.unavailable_reason == "temperature_patch_contract_unconfirmed"
+    with pytest.raises(CommandNotSupportedError):
+        ThermostatProfile().encode_command(record, SetThermostatSetpoints("PZ1", heat=21))
+    # Mode control does not depend on the setpoint grid.
+    assert ThermostatProfile().encode_command(
+        record, SetThermostatMode("PZ1", mode="cool")
+    ).payload == {"thermostatPZ1": {"mode": "cool"}}
+
+
+def test_setup_unit_wins_over_zone_scale_for_the_6003_grid():
+    record = two_zone_6003(setup_unit="C", scales=("F", "F"))
+    result = ThermostatProfile().encode_command(record, SetThermostatSetpoints("PZ1", heat=21.74))
+    assert result.payload["thermostatPZ1"]["heat"] == 21.5
+
+
+def test_fahrenheit_display_6003_enforces_deadband_only_in_auto():
+    narrow = SetThermostatSetpoints("PZ1", heat=fahrenheit(74))
+    with pytest.raises(CommandValidationError):
+        ThermostatProfile().encode_command(two_zone_6003(modes=("auto", "cool")), narrow)
+    result = ThermostatProfile().encode_command(two_zone_6003(), narrow)
+    assert result.payload == {"thermostatPZ1": {"heat": 23.33, "cool": fahrenheit(76)}}
+
+
+def test_8920w_mode_change_to_auto_is_not_prechecked():
+    # The auto precheck is 6003 behavior; the 8920W contract is unchanged.
+    from custom_components.aprilaire_cloud.profiles import SetThermostatMode
+
+    record = replace(
+        thermostat("8920W", heat=fahrenheit(70), cool=fahrenheit(71)),
+        device_setup={"type": "thermostat", "thermostat": {"temperatureUnit": "F"}},
+    )
+    assert ThermostatProfile().encode_command(
+        record, SetThermostatMode("PZ1", mode="auto")
+    ).payload == {"thermostatPZ1": {"mode": "auto"}}
+
+
+def test_8920w_with_celsius_display_stays_read_only():
+    record = replace(
+        thermostat("8920W", cool=24),
+        device_setup={"type": "thermostat", "thermostat": {"temperatureUnit": "C"}},
+    )
+    assert setpoint_capability(record).writable is False
