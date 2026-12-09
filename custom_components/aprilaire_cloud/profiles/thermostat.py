@@ -85,8 +85,10 @@ _CONFIRMED_8920W_STEP_C = 5 / 9
 # A Celsius-display thermostat uses a 0.5°C grid. The Fahrenheit limits snap
 # inward to that grid: heat 4.5 to 32.0°C and cool 10.0 to 33.5°C.
 _CELSIUS_DISPLAY_STEP_C = 0.5
-# Smallest 0.5°C step that keeps the 3°F deadband (1.5°C is only 2.7°F).
-_HALF_DEGREE_DEADBAND_C = 2.0
+# A Celsius display keeps heat and cool 1.5°C apart, which is 3°F rounded down
+# to the 0.5°C grid. On a 6003 a 1.5°C pair was stored and a 1.0°C pair was
+# silently ignored (issue 9).
+_CELSIUS_DISPLAY_DEADBAND_C = 1.5
 _TEMPERATURE_WIRE_DECIMALS = 2
 _TEMPERATURE_CONFIRM_ABS_TOLERANCE_C = 0.011
 _TEMPERATURE_WIRE_RANGE_TOLERANCE_F = 0.02
@@ -513,16 +515,17 @@ def _celsius_grid_limits(limits: tuple[int, int]) -> tuple[float, float]:
 
 
 def _deadband_satisfied(heat: float, cool: float, *, whole_fahrenheit: bool) -> bool:
-    """Return whether a native-C pair keeps the 3°F deadband.
+    """Return whether a native-C pair keeps the thermostat's deadband.
 
     Whole-Fahrenheit pairs are compared on that grid because the thermostat
     stores them as truncated two-decimal Celsius. Other pairs are compared as
-    raw Celsius, where the smallest passing 0.5°C gap is 2.0°C (3.6°F).
+    raw Celsius against the 1.5°C Celsius-display deadband. That raw test also
+    separates whole-Fahrenheit pairs correctly: 3°F apart is 1.66°C and 2°F
+    apart is 1.11°C.
     """
     if whole_fahrenheit:
         return _fahrenheit_grid(cool) - _fahrenheit_grid(heat) >= _CONFIRMED_8920W_DEADBAND_F
-    gap_f = (cool - heat) * 9 / 5
-    return gap_f >= _CONFIRMED_8920W_DEADBAND_F - _TEMPERATURE_WIRE_RANGE_TOLERANCE_F
+    return cool - heat >= _CELSIUS_DISPLAY_DEADBAND_C - _TEMPERATURE_CONFIRM_ABS_TOLERANCE_C
 
 
 def _same_grid_value(requested: float, current: float, *, whole_fahrenheit: bool) -> bool:
@@ -1067,9 +1070,10 @@ class ThermostatProfile:
         deadband, or that would push the other side past its range, is
         rejected instead.
         """
+        gap = "3°F" if whole_fahrenheit else "1.5°C"
         if heat_changed == cool_changed:
             raise CommandValidationError(
-                "heat and cool setpoints must be separated by at least 3°F"
+                f"heat and cool setpoints must be separated by at least {gap}"
             )
         if whole_fahrenheit:
             if heat_changed:
@@ -1081,9 +1085,9 @@ class ThermostatProfile:
                     _fahrenheit_grid(cool) - _CONFIRMED_8920W_DEADBAND_F
                 )
         elif heat_changed:
-            cool = heat + _HALF_DEGREE_DEADBAND_C
+            cool = heat + _CELSIUS_DISPLAY_DEADBAND_C
         else:
-            heat = cool - _HALF_DEGREE_DEADBAND_C
+            heat = cool - _CELSIUS_DISPLAY_DEADBAND_C
         try:
             ThermostatProfile._validate_setpoint_range(
                 heat, limits=_CONFIRMED_8920W_HEAT_RANGE_F, label="heat"
@@ -1093,7 +1097,7 @@ class ThermostatProfile:
             )
         except CommandValidationError as err:
             raise CommandValidationError(
-                f"keeping the 3°F deadband would move the other setpoint out of range: {err}"
+                f"keeping the {gap} deadband would move the other setpoint out of range: {err}"
             ) from err
         return heat, cool
 

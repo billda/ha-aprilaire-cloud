@@ -99,10 +99,11 @@ display preference is explicit and Home Assistant is configured for that same
 unit. Each zone sends only its own atomic `heat`/`cool` pair. The setpoint grid
 follows the display preference: a Fahrenheit display uses the whole-Fahrenheit
 grid and limits above, and a Celsius display uses a 0.5°C grid with those
-limits snapped inward (heat 4.5–32.0°C; cool 10.0–33.5°C). On a 6003 the 3°F
-separation applies only while the zone is in auto; in heat or cool mode the
-inactive target is sent back unchanged. The integration refuses to switch a
-6003 zone to auto while its stored pair is closer than 3°F. A 6003 can report
+limits snapped inward (heat 4.5–32.0°C; cool 10.0–33.5°C). On a 6003 the
+separation (3°F, or 1.5°C on a Celsius display) applies only while the zone is
+in auto; in heat or cool mode the inactive target is sent back unchanged. The
+integration refuses to switch a 6003 zone to auto while its stored pair is
+closer than that. A 6003 can report
 an accepted change a few seconds late, so an unmatched 6003 setpoint stays
 pending instead of being treated as rejected.
 
@@ -263,8 +264,8 @@ Setpoint changes use the thermostat's display grid (whole-Fahrenheit steps, or
 0.5°C steps on a Celsius-display 6003), carry forward the latest locally
 requested or authoritative companion target, and fail locally if the resulting
 pair violates the captured limits. When one changed target would break an
-applicable 3°F deadband, the other target is moved to keep it (3°F on the
-whole-Fahrenheit grid, 2.0°C on the 0.5°C grid). Schedule editing and
+applicable deadband, the other target is moved to keep it (3°F on the
+whole-Fahrenheit grid, 1.5°C on the 0.5°C grid). Schedule editing and
 emergency-heat writes remain disabled. An
 explicitly installed attached humidifier can expose power and humidity-target
 controls plus reported water-panel service state. Other attached IAQ equipment

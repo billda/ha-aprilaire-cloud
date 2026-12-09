@@ -34,34 +34,75 @@ def test_unknown_model_cannot_gain_writes_from_numeric_json():
 
 
 def test_partial_auto_update_moves_companion_to_keep_deadband():
-    # Heat 21 -> 22 with cool at 22: cool moves to the nearest 0.5C grid value
-    # that keeps the 3F deadband (2.0C; 1.5C is only 2.7F).
+    # Heat 21 -> 22 with cool at 22: cool moves to keep the 1.5C deadband a
+    # Celsius-display 6003 enforces (issue 9: 22/23.5 stored, 22/23 ignored).
     result = ThermostatProfile().encode_command(
         thermostat(mode="auto"), SetThermostatSetpoints("PZ1", heat=22)
     )
-    assert result.payload == {"thermostatPZ1": {"heat": 22.0, "cool": 24.0}}
+    assert result.payload == {"thermostatPZ1": {"heat": 22.0, "cool": 23.5}}
 
 
 def test_auto_cool_change_moves_heat_down():
     result = ThermostatProfile().encode_command(
         thermostat(mode="auto", heat=21, cool=24), SetThermostatSetpoints("PZ1", heat=21, cool=22)
     )
-    assert result.payload == {"thermostatPZ1": {"heat": 20.0, "cool": 22.0}}
+    assert result.payload == {"thermostatPZ1": {"heat": 20.5, "cool": 22.0}}
+
+
+def test_celsius_pair_exactly_at_the_deadband_is_sent_unchanged():
+    # The pair the issue 9 raw write test stored on a 6003.
+    result = ThermostatProfile().encode_command(
+        thermostat(mode="auto", heat=22, cool=26), SetThermostatSetpoints("PZ1", cool=23.5)
+    )
+    assert result.payload == {"thermostatPZ1": {"heat": 22, "cool": 23.5}}
+
+
+def test_celsius_pair_one_degree_apart_is_never_sent():
+    # The thermostat silently ignored 22/23, so the companion moves instead.
+    result = ThermostatProfile().encode_command(
+        thermostat(mode="auto", heat=22, cool=26), SetThermostatSetpoints("PZ1", cool=23)
+    )
+    assert result.payload == {"thermostatPZ1": {"heat": 21.5, "cool": 23.0}}
+
+
+@pytest.mark.parametrize(("cool", "allowed"), [(23.5, True), (23.0, False)])
+def test_switch_to_auto_uses_the_celsius_deadband(cool, allowed):
+    from custom_components.aprilaire_cloud.profiles import SetThermostatMode
+
+    record = thermostat(heat=22, cool=cool)
+    command = SetThermostatMode("PZ1", mode="auto")
+    if allowed:
+        assert ThermostatProfile().encode_command(record, command).payload == {
+            "thermostatPZ1": {"mode": "auto"}
+        }
+    else:
+        with pytest.raises(CommandValidationError):
+            ThermostatProfile().encode_command(record, command)
 
 
 def test_auto_both_sides_changed_into_deadband_is_rejected():
-    with pytest.raises(CommandValidationError):
+    with pytest.raises(CommandValidationError, match=r"at least 1\.5°C"):
         ThermostatProfile().encode_command(
             thermostat(mode="auto", heat=20, cool=25),
             SetThermostatSetpoints("PZ1", heat=22, cool=22.5),
         )
 
 
-def test_companion_cannot_be_pushed_past_its_limit():
-    # Heat 32C (89.6F) is valid, but cool would need 34C (93.2F), above 93F.
-    with pytest.raises(CommandValidationError, match="out of range"):
-        ThermostatProfile().encode_command(
-            thermostat(mode="auto", heat=30, cool=32.5), SetThermostatSetpoints("PZ1", heat=32)
+def test_companion_reaches_but_never_passes_its_limit():
+    # Heat 32C is the Celsius maximum; cool moves to 33.5C, its own maximum.
+    result = ThermostatProfile().encode_command(
+        thermostat(mode="auto", heat=30, cool=32.5), SetThermostatSetpoints("PZ1", heat=32)
+    )
+    assert result.payload == {"thermostatPZ1": {"heat": 32.0, "cool": 33.5}}
+    # The guard itself: a companion that would land past its range is refused.
+    with pytest.raises(CommandValidationError, match=r"1\.5°C deadband .* out of range"):
+        ThermostatProfile._keep_deadband(
+            32.5, 33.0, heat_changed=True, cool_changed=False, whole_fahrenheit=False
+        )
+    with pytest.raises(CommandValidationError, match=r"3°F deadband .* out of range"):
+        ThermostatProfile._keep_deadband(
+            fahrenheit(91), fahrenheit(93), heat_changed=True, cool_changed=False,
+            whole_fahrenheit=True,
         )
 
 
@@ -273,14 +314,15 @@ def test_fahrenheit_display_6003_cool_change_moves_heat_down_in_auto():
     assert result.payload == {"thermostatPZ1": {"heat": fahrenheit(67), "cool": fahrenheit(70)}}
 
 
-def test_celsius_companion_cannot_be_pushed_past_the_snapped_limit():
-    # Cool 10.0C is the Celsius-grid minimum; heat would need 8.0C, which is in
-    # range, while heat 32.0C would push cool to 34.0C, above the 33.5C maximum.
+def test_celsius_companion_stays_inside_the_snapped_limits():
+    # The Celsius limits sit exactly one deadband apart at both ends: cool at
+    # its 10.0C minimum puts heat at 8.5C, and heat at its 32.0C maximum puts
+    # cool at its 33.5C maximum.
     record = two_zone_6003(scales=("C", "C"), modes=("auto", "cool"))
     result = ThermostatProfile().encode_command(record, SetThermostatSetpoints("PZ1", cool=10.0))
-    assert result.payload == {"thermostatPZ1": {"heat": 8.0, "cool": 10.0}}
-    with pytest.raises(CommandValidationError, match="out of range"):
-        ThermostatProfile().encode_command(record, SetThermostatSetpoints("PZ1", heat=32.0))
+    assert result.payload == {"thermostatPZ1": {"heat": 8.5, "cool": 10.0}}
+    result = ThermostatProfile().encode_command(record, SetThermostatSetpoints("PZ1", heat=32.0))
+    assert result.payload == {"thermostatPZ1": {"heat": 32.0, "cool": 33.5}}
 
 
 def test_8920w_mode_change_to_auto_is_not_prechecked():
