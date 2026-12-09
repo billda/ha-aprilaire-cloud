@@ -33,6 +33,7 @@ device, location, room, sensor, firmware, and hardware values were replaced.
 | [Issue 8](https://github.com/billda/ha-aprilaire-cloud/issues/8) and the reporter's public [`0.4.0b` branch](https://github.com/Paradox52525/ha-aprilaire-cloud/tree/0.4.0b), inspected as evidence only | Home Assistant 2026.7.2; Healthy Air app unknown | 8920W hardware / firmware 3.04.5; raw API model not captured | Native-Celsius thermostat values despite a Fahrenheit display preference, `coolingStatus: stage1`, current/setpoint extraction, and the `circ` circulation token |
 | [Issue 8](https://github.com/billda/ha-aprilaire-cloud/issues/8) | Home Assistant 2026.7.2; Healthy Air app unknown | Two single-zone 8920W thermostats with attached humidifiers / firmware 3.04.5 | Attached-humidifier power/target writes, a cloud-enforced 50% maximum, sole-zone humidity context, and delayed write observation that can outlast the synchronous confirmation window |
 | [Issue 8 setpoint report](https://github.com/billda/ha-aprilaire-cloud/issues/8#issuecomment-5253984537) and [fan capture](https://github.com/billda/ha-aprilaire-cloud/issues/8#issuecomment-5254035284) | Home Assistant 2026.7.2; Healthy Air app unknown | 8920W hardware / firmware 3.04.5; raw API model not captured | Mixed evidence: the reporter labels the atomic native-Celsius `heat`/`cool` PATCH examples and two-decimal encoding as `fork_code`; the 40–90°F heat and 50–93°F cool app limits, whole-Fahrenheit steps, 3°F deadband, and schedule-to-temporary-hold behavior are live-tested; HTTP 200/empty-body plus later settings-update behavior and string fan `circ` payloads are tester-reported captures |
+| [Issue 11](https://github.com/billda/ha-aprilaire-cloud/issues/11) and [PR 12](https://github.com/billda/ha-aprilaire-cloud/pull/12) | Home Assistant 2026.3.3; Healthy Air app unknown | Single-zone 8920W_GS / firmware 3.04.5 | Device setup can omit `temperatureUnit`/`tempUnit` entirely while `thermostatPZ1` settings carry a string `scale` field. Presence is confirmed by this integration's diagnostics (value redacted); the `"F"` value is `captured` from another integration's fixture, not `live_confirmed` here. Whole-°F values sent as two-decimal Celsius with the companion setpoint were reported to stick on this device |
 | Android APK inspection | Healthy Air Android 2.23.58 | Not device-specific | Cognito configuration, REST/WebSocket route names, and the existence of an account `/login` route |
 
 The listed iOS 2.27.16 release was not decompiled or captured for this work and
@@ -142,7 +143,11 @@ Assistant performs presentation conversion. For other models, a
 protocol-provided unit is required before numeric temperature state is exposed.
 The setpoint write contract additionally requires exactly one reported zone,
 the exact reported keys, Fahrenheit display preference, and a Fahrenheit Home
-Assistant unit system; numeric magnitude alone never enables it.
+Assistant unit system; numeric magnitude alone never enables it. The display
+preference is read from device setup; only when setup reports no unit does an
+explicit `scale` of `F` in every exposed zone's authoritative settings count
+(`captured`). A missing, unknown, or Celsius `scale` stays read-only, and a
+setup unit always wins over `scale`.
 
 ## Open evidence gaps
 

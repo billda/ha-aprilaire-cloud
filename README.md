@@ -79,7 +79,8 @@ confirms:
 
 Setpoint writes are enabled only for an exact `8920W` or `8920W_GS` API model
 with `manage` access, exactly one reported zone, an explicit Fahrenheit
-thermostat display preference, native-Celsius zone values, the captured
+thermostat display preference (from device setup or, when setup reports no
+unit, the zone's `scale` setting), native-Celsius zone values, the captured
 `heat`/`cool` settings keys, and Home Assistant configured to display
 Fahrenheit. The integration snaps requests to the thermostat's
 whole-Fahrenheit grid, sends an atomic heat/cool pair in native Celsius at
