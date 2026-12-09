@@ -64,7 +64,7 @@
       "source": "community report, pull request 5, and issue 8 setpoint report",
       "evidence": "live_confirmed",
       "app_version": "unknown",
-      "device_model": "8920W hardware; raw API model not captured in issue 8",
+      "device_model": "8920W hardware; raw API model later reported as 8920W_GS in issue 8",
       "firmware": "3.04.5 reported in issue 8",
       "transport": "DeviceSettings",
       "payload_kind": "captured shape",
