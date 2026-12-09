@@ -16,6 +16,7 @@ from .data import AprilaireCloudConfigEntry
 from .models import DeviceRecord
 from .profiles import (
     AprilaireCommandError,
+    CommandValidationError,
     DeviceProfile,
     get_profile,
     normalize_device,
@@ -39,6 +40,15 @@ def raise_ha_write_error(err: Exception) -> None:
             translation_domain=DOMAIN,
             translation_key="rate_limited",
             translation_placeholders={"seconds": str(round(err.retry_after or 0))},
+        ) from err
+
+    if isinstance(err, CommandValidationError):
+        # Validation messages are written by this integration and carry no
+        # device data, so the user can be told why the request was refused.
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="request_refused",
+            translation_placeholders={"reason": str(err)},
         ) from err
 
     if isinstance(err, (AprilaireCloudApiError, AprilaireCommandError)):

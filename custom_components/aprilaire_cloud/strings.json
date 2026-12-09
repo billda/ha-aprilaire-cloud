@@ -168,6 +168,9 @@
     "rate_limited": {
       "message": "AprilAire Cloud is throttling requests. Retry in {seconds} seconds."
     },
+    "request_refused": {
+      "message": "AprilAire request refused: {reason}."
+    },
     "write_failed": {
       "message": "The requested AprilAire change could not be applied."
     }
