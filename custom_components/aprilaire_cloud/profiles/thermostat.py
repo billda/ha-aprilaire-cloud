@@ -81,6 +81,8 @@ _CONFIRMED_8920W_STEP_C = 5 / 9
 # A Celsius-display thermostat uses a 0.5°C grid. The Fahrenheit limits snap
 # inward to that grid: heat 4.5 to 32.0°C and cool 10.0 to 33.5°C.
 _CELSIUS_DISPLAY_STEP_C = 0.5
+# Smallest 0.5°C step that keeps the 3°F deadband (1.5°C is only 2.7°F).
+_HALF_DEGREE_DEADBAND_C = 2.0
 _TEMPERATURE_WIRE_DECIMALS = 2
 _TEMPERATURE_CONFIRM_ABS_TOLERANCE_C = 0.011
 _TEMPERATURE_WIRE_RANGE_TOLERANCE_F = 0.02
@@ -517,6 +519,18 @@ def _deadband_satisfied(heat: float, cool: float, *, whole_fahrenheit: bool) -> 
         return _fahrenheit_grid(cool) - _fahrenheit_grid(heat) >= _CONFIRMED_8920W_DEADBAND_F
     gap_f = (cool - heat) * 9 / 5
     return gap_f >= _CONFIRMED_8920W_DEADBAND_F - _TEMPERATURE_WIRE_RANGE_TOLERANCE_F
+
+
+def _same_grid_value(requested: float, current: float, *, whole_fahrenheit: bool) -> bool:
+    """Compare a request with the current value on the display grid.
+
+    A Fahrenheit-display thermostat stores Celsius truncated to two decimals
+    (75°F reads back as 23.88 although 23.89 was written), so values are
+    compared on the whole-Fahrenheit grid rather than as raw Celsius.
+    """
+    if whole_fahrenheit:
+        return _fahrenheit_grid(requested) == _fahrenheit_grid(current)
+    return _celsius_grid(requested) == _celsius_grid(current)
 
 
 def _fahrenheit_to_celsius(value: float) -> float:
@@ -1012,13 +1026,69 @@ class ThermostatProfile:
             _thermostat_model(record) in _CONFIRMED_8920W_MODELS
             or _normalize_enum(first_present(settings, "mode", "ModeId"), _MODE_BY_ID) == "auto"
         )
+        whole_fahrenheit = grid_unit == "F"
         if deadband_applies and not _deadband_satisfied(
-            heat, cool, whole_fahrenheit=grid_unit == "F"
+            heat, cool, whole_fahrenheit=whole_fahrenheit
         ):
+            heat, cool = ThermostatProfile._keep_deadband(
+                heat,
+                cool,
+                heat_changed=not _same_grid_value(
+                    heat, current_heat, whole_fahrenheit=whole_fahrenheit
+                ),
+                cool_changed=not _same_grid_value(
+                    cool, current_cool, whole_fahrenheit=whole_fahrenheit
+                ),
+                whole_fahrenheit=whole_fahrenheit,
+            )
+        return {"heat": heat, "cool": cool}
+
+    @staticmethod
+    def _keep_deadband(
+        heat: float,
+        cool: float,
+        *,
+        heat_changed: bool,
+        cool_changed: bool,
+        whole_fahrenheit: bool,
+    ) -> tuple[float, float]:
+        """Move the unchanged setpoint away so the pair keeps the deadband.
+
+        This matches the thermostat's own behavior and the issue 8 capture:
+        raising heat into the deadband pushes cool up, and lowering cool
+        pushes heat down. A request that changes both sides into the
+        deadband, or that would push the other side past its range, is
+        rejected instead.
+        """
+        if heat_changed == cool_changed:
             raise CommandValidationError(
                 "heat and cool setpoints must be separated by at least 3°F"
             )
-        return {"heat": heat, "cool": cool}
+        if whole_fahrenheit:
+            if heat_changed:
+                cool = _wire_celsius_from_fahrenheit(
+                    _fahrenheit_grid(heat) + _CONFIRMED_8920W_DEADBAND_F
+                )
+            else:
+                heat = _wire_celsius_from_fahrenheit(
+                    _fahrenheit_grid(cool) - _CONFIRMED_8920W_DEADBAND_F
+                )
+        elif heat_changed:
+            cool = heat + _HALF_DEGREE_DEADBAND_C
+        else:
+            heat = cool - _HALF_DEGREE_DEADBAND_C
+        try:
+            ThermostatProfile._validate_setpoint_range(
+                heat, limits=_CONFIRMED_8920W_HEAT_RANGE_F, label="heat"
+            )
+            ThermostatProfile._validate_setpoint_range(
+                cool, limits=_CONFIRMED_8920W_COOL_RANGE_F, label="cool"
+            )
+        except CommandValidationError as err:
+            raise CommandValidationError(
+                f"keeping the 3°F deadband would move the other setpoint out of range: {err}"
+            ) from err
+        return heat, cool
 
     @staticmethod
     def _require_auto_ready_pair(settings: dict[str, Any]) -> None:
