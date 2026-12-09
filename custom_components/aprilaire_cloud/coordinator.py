@@ -391,7 +391,7 @@ class AprilaireCloudDataUpdateCoordinator(DataUpdateCoordinator[AprilaireSnapsho
         if profile.command_confirmed(record, write_state.inflight_command):
             write_state.inflight_outcome = WriteOutcome.CONFIRMED
         elif profile.mismatch_is_rejection(
-            write_state.inflight_command
+            write_state.inflight_command, record=record
         ) and not settings_changed_outside_payload(
             write_state.inflight_baseline_settings,
             record.device_settings,
