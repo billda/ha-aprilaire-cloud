@@ -85,9 +85,13 @@ unit, the zone's `scale` setting), native-Celsius zone values, the captured
 Fahrenheit. The integration snaps requests to the thermostat's
 whole-Fahrenheit grid, sends an atomic heat/cool pair in native Celsius at
 two-decimal precision, enforces the reported per-side limits (heat 40–90°F;
-cool 50–93°F), and rejects a pair with less than 3°F separation without moving
-the companion target. A setpoint change made while a schedule is active may
-cause the thermostat to enter a temporary hold until the next schedule period.
+cool 50–93°F), and keeps at least 3°F between the targets. When a change to one
+target would bring the pair closer than 3°F, the integration keeps the target
+you changed and moves the other one, as the thermostat's own controls do. It
+rejects the request if both targets changed into the gap or if the other
+target would have to leave its range. A setpoint change made while a schedule
+is active may cause the thermostat to enter a temporary hold until the next
+schedule period.
 
 Setpoint writes are also enabled for an exact `6003` or `6003_GS` zone-control
 API model with `manage` access, on every reported zone, when the thermostat
@@ -255,8 +259,9 @@ For a confirmed 8920W or 6003 contract and `manage` account access:
 Setpoint changes use the thermostat's display grid (whole-Fahrenheit steps, or
 0.5°C steps on a Celsius-display 6003), carry forward the latest locally
 requested or authoritative companion target, and fail locally if the resulting
-pair violates the captured limits or an applicable 3°F deadband. The
-integration does not imitate the app's automatic companion movement. Schedule editing and
+pair violates the captured limits. When one changed target would break an
+applicable 3°F deadband, the other target is moved to keep it (3°F on the
+whole-Fahrenheit grid, 2.0°C on the 0.5°C grid). Schedule editing and
 emergency-heat writes remain disabled. An
 explicitly installed attached humidifier can expose power and humidity-target
 controls plus reported water-panel service state. Other attached IAQ equipment
