@@ -194,6 +194,8 @@ class AprilaireAttachedHumidifierEntity(AprilaireCloudEntity, HumidifierEntity):
             if profile is not None and device is not None
             else None
         )
+        if capability is not None and capability.minimum is not None:
+            self._attr_min_humidity = capability.minimum
         if capability is not None and capability.maximum is not None:
             self._attr_max_humidity = capability.maximum
 

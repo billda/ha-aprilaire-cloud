@@ -118,7 +118,8 @@ for the native-Celsius values.
 An explicitly installed thermostat-attached humidifier receives one
 thermostat-global humidifier entity rather than being assigned to an arbitrary
 zone. Community-confirmed power/target keys are writable with `manage` access;
-the target is capped at the cloud-confirmed 50% maximum. Current humidity uses
+the target is limited to 10–50%: the cloud-confirmed 50% maximum and the
+official app's 10% minimum. Current humidity uses
 the humidifier's own reading when reported, or the sole thermostat zone's
 reading when there is exactly one zone. Action and water-panel state remain
 unknown when not reported.

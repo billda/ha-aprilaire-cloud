@@ -878,6 +878,9 @@ class ThermostatProfile:
                 and "humiditySetpoint" in settings
             )
             # Issue 8 live-confirmed that the cloud rejects values above 50.
+            # The 10% minimum is the official app's own limit from the same
+            # report; cloud behavior below it is untested, so it is not sent.
+            minimum = 10
             maximum = 50
             unit = "%RH"
         return CommandCapability(

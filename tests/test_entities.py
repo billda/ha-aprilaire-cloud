@@ -889,6 +889,7 @@ async def test_attached_humidifier_is_global_and_uses_reported_service_values(
     assert "pz1" not in humidifier.unique_id
     assert humidifier.current_humidity == 38
     assert humidifier.target_humidity == 40
+    assert humidifier.min_humidity == 10
     assert humidifier.max_humidity == 50
     assert humidifier.is_on is True
     assert humidifier.action is HumidifierAction.HUMIDIFYING

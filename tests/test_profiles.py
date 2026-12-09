@@ -645,6 +645,7 @@ def test_attached_humidifier_fixture_has_global_exact_codecs() -> None:
     assert normalized.attached_humidifier.water_panel_remaining == 80
     assert normalized.attached_humidifier.water_panel_needs_service is False
     target_capability = capabilities.commands[CommandType.ATTACHED_HUMIDIFIER_TARGET]
+    assert target_capability.minimum == 10
     assert target_capability.maximum == 50
     assert profile.encode_command(
         record,
@@ -662,6 +663,15 @@ def test_attached_humidifier_fixture_has_global_exact_codecs() -> None:
         profile.encode_command(
             record,
             SetAttachedHumidifierTarget(humidity=51),
+        )
+    assert profile.encode_command(
+        record,
+        SetAttachedHumidifierTarget(humidity=10),
+    ).payload == {"humidifier": {"humiditySetpoint": 10}}
+    with pytest.raises(CommandValidationError):
+        profile.encode_command(
+            record,
+            SetAttachedHumidifierTarget(humidity=9),
         )
     assert profile.command_confirmed(
         record,

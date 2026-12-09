@@ -139,7 +139,7 @@ observed settings key for that device. Missing or unknown access is read-only.
 | S86WMUPR temperature | Reporter-tested (issue 18); no capture | The exact `S86WMUPR` identifier uses the native-Celsius read contract so temperatures are exposed. Mode, fan, hold, and setpoint writes stay disabled |
 | 6003 temperature and mode/fan control | Contributor live use (PR 13); not separately captured | Exact `6003`/`6003_GS` identifiers use the native-Celsius read contract and the 8920W mode and fan value sets, enabled only when the zone reports the same string keys. Hold stays unavailable unless the zone reports the captured `holdType` key; the 6003's `hold` object is not written |
 | 6003 heat/cool setpoints | Per-zone routing and whole-°F wire value `captured` (issue 9); pair writes, 0.5°C grid, single-mode behavior, and delayed echo contributor live-tested on a Celsius display (PR 13/17); Fahrenheit-display pair writes and the limits are `inferred` from those two sources and the 8920W contract | Enabled only for exact `6003`/`6003_GS`, `manage` access, numeric `heat`/`cool` keys in every reported zone, an explicit display preference, and Home Assistant configured for that same unit. Each zone sends only its own pair. The grid follows the display preference: whole °F, or 0.5°C with the limits snapped inward (heat 4.5–32.0°C; cool 10.0–33.5°C). The 3°F gap applies only in auto, where a single changed target moves the companion (3°F on the whole-°F grid, 2.0°C on the 0.5°C grid); a switch to auto is refused while the stored pair is closer than 3°F; an unmatched echo stays pending rather than rejected |
-| Attached central humidifier power/target | `live_confirmed` community report and issue 8 | One thermostat-global entity, enabled only when installation/settings are explicit; target maximum is 50%, while the minimum remains unknown |
+| Attached central humidifier power/target | `live_confirmed` community report and issue 8 | One thermostat-global entity, enabled only when installation/settings are explicit; target range is 10–50%: the cloud rejects values above 50% (`live_confirmed`), and 10% is the official app's lower limit from the issue 8 report (cloud behavior below it is untested) |
 | Attached humidifier water panel | `live_confirmed` community report | Remaining/service state exposed only when reported |
 | Other thermostat-attached IAQ equipment | Captured/community schema | Read-only status/service entities when installation is explicit |
 | Emergency heat and schedule editing | Outside scope | Disabled |
@@ -201,8 +201,9 @@ Celsius `scale` keeps an 8920W read-only, and a setup unit always wins over
 - The 2.0°C companion move on a Celsius-display 6003 is contributor
   live-tested (PR 17); the 3°F move on a Fahrenheit-display 6003 is `inferred`
   from the 8920W capture.
-- The attached-humidifier minimum setpoint and multi-zone humidity source are
-  unknown. No minimum is invented, and a multi-zone thermostat is not bound to
+- Whether the cloud accepts an attached-humidifier setpoint below the app's
+  10% limit is untested, so the integration does not send one. The multi-zone
+  humidity source is unknown, and a multi-zone thermostat is not bound to
   the first zone.
 - The current account `/login` request contract and purpose are unknown.
 - External/remote/dew-point control behavior beyond the reported sensor and
