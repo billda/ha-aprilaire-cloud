@@ -438,9 +438,10 @@ def _display_temperature_unit(record: DeviceRecord) -> str | None:
         if key not in THERMOSTAT_ZONE_SETTINGS_KEYS.values() or not isinstance(settings, dict):
             continue
         value = settings.get("scale")
-        if not isinstance(value, str) or value not in {"F", "C"}:
+        unit = value.strip().upper() if isinstance(value, str) else None
+        if unit not in {"F", "C"}:
             return None
-        scales.append(value)
+        scales.append(unit)
     return scales[0] if scales and len(set(scales)) == 1 else None
 
 
