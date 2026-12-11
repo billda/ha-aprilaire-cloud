@@ -26,6 +26,7 @@ from custom_components.aprilaire_cloud.profiles import (
     SetThermostatHold,
     SetThermostatMode,
     SetThermostatSetpoints,
+    dehumidifier_control_diagnostics,
     get_profile,
 )
 from custom_components.aprilaire_cloud.state import (
@@ -205,6 +206,168 @@ def test_external_control_exposes_sensors_and_on_off_without_target() -> None:
     assert capabilities.commands[CommandType.DEHUMIDIFIER_TARGET].writable is False
     with pytest.raises(CommandNotSupportedError):
         profile.encode_command(record, SetDehumidifierTarget(humidity=55))
+
+
+def test_wireless_control_offers_the_target_as_inferred_evidence() -> None:
+    """Discussion 22: wireless-sensor control keeps the `%RH` target writable."""
+    record = _record(
+        build_hierarchy(),
+        DEVICE_ID,
+        build_initial_messages(control_type="wireless"),
+    )
+    profile = get_profile(record.profile_key)
+    assert profile is not None
+    capabilities = profile.capabilities(record)
+
+    assert capabilities.entities.humidifier_keys == ("dehumidifier",)
+    assert capabilities.entities.switch_keys == ()
+    target = capabilities.commands[CommandType.DEHUMIDIFIER_TARGET]
+    assert target.writable is True
+    assert target.evidence is EvidenceLevel.INFERRED
+    assert (target.minimum, target.maximum) == (40, 80)
+    assert profile.encode_command(
+        record, SetDehumidifierTarget(humidity=45)
+    ).payload == {"dehumidifier": {"humiditySetpoint": 45}}
+    with pytest.raises(CommandValidationError):
+        profile.encode_command(record, SetDehumidifierTarget(humidity=39))
+
+    # Only the requested target is opened on the unconfirmed control type.
+    assert capabilities.entities.number_keys == ()
+    alert = capabilities.commands[CommandType.DEHUMIDIFIER_HIGH_HUMIDITY_ALERT]
+    assert alert.writable is False
+    with pytest.raises(CommandNotSupportedError):
+        profile.encode_command(record, SetHighHumidityAlert(humidity=70))
+
+
+def test_internal_control_target_stays_live_confirmed() -> None:
+    """The confirmed internal contract keeps its evidence level and alert limit."""
+    record = _dehumidifier()
+    profile = get_profile(record.profile_key)
+    assert profile is not None
+    capabilities = profile.capabilities(record)
+
+    target = capabilities.commands[CommandType.DEHUMIDIFIER_TARGET]
+    assert target.writable is True
+    assert target.evidence is EvidenceLevel.LIVE_CONFIRMED
+    assert capabilities.entities.number_keys == ("high_humidity",)
+
+
+@pytest.mark.parametrize(
+    "control_type",
+    ["remote", "Wireless", "wireless ", "", None, 7, ["wireless"], {"wireless": 1}],
+)
+def test_other_control_types_do_not_offer_the_target(control_type) -> None:
+    """Only the exact confirmed or under-test control types enable the target."""
+    messages = build_initial_messages()
+    setup = next(m for m in messages if m["_type"] == "DeviceSetup")
+    setup["dehumidifier"]["controlType"] = control_type
+    record = _record(build_hierarchy(), DEVICE_ID, messages)
+    profile = get_profile(record.profile_key)
+    assert profile is not None
+    capabilities = profile.capabilities(record)
+
+    assert capabilities.entities.humidifier_keys == ()
+    assert capabilities.entities.switch_keys == ("dehumidifier_power",)
+    target = capabilities.commands[CommandType.DEHUMIDIFIER_TARGET]
+    assert target.writable is False
+    assert target.unavailable_reason == "humidity_target_not_applicable"
+
+
+@pytest.mark.parametrize(
+    ("scale", "extra_settings"),
+    [("dewPoint", {}), ("%RH", {"drynessSetpoint": 4})],
+)
+def test_wireless_control_without_a_percent_target_stays_read_only(
+    scale, extra_settings
+) -> None:
+    """A wireless control type alone never enables a non-`%RH` target."""
+    messages = build_initial_messages(control_type="wireless")
+    setup = next(m for m in messages if m["_type"] == "DeviceSetup")
+    setup["dehumidifier"]["scale"] = scale
+    settings = next(m for m in messages if m["_type"] == "DeviceSettings")
+    settings["dehumidifier"].update(extra_settings)
+    record = _record(build_hierarchy(), DEVICE_ID, messages)
+    profile = get_profile(record.profile_key)
+    assert profile is not None
+
+    assert profile.capabilities(record).entities.humidifier_keys == ()
+    with pytest.raises(CommandNotSupportedError):
+        profile.encode_command(record, SetDehumidifierTarget(humidity=55))
+
+
+def test_wireless_control_without_manage_access_is_read_only() -> None:
+    """Shared access never gets the target, whatever the control type."""
+    record = _record(
+        build_hierarchy(),
+        DEVICE_ID,
+        build_initial_messages(control_type="wireless"),
+    )
+    record = replace(record, hierarchy=replace(record.hierarchy, access="read"))
+    profile = get_profile(record.profile_key)
+    assert profile is not None
+
+    assert profile.capabilities(record).entities.humidifier_keys == ()
+    with pytest.raises(CommandAccessError):
+        profile.encode_command(record, SetDehumidifierTarget(humidity=55))
+
+
+def test_dehumidifier_control_diagnostics_report_enums_and_presence_only() -> None:
+    """Diagnostics name the control contract without readings or setpoints."""
+    record = _record(
+        build_hierarchy(),
+        DEVICE_ID,
+        build_initial_messages(control_type="wireless"),
+    )
+    details = dehumidifier_control_diagnostics(record)
+
+    assert details["control_type"] == "wireless"
+    assert details["scale"] == "%RH"
+    assert details["has_mode"] is True
+    assert details["has_humidity_setpoint"] is True
+    assert details["has_dryness_setpoint"] is False
+    assert details["humidity_sensor_count"] >= 1
+    assert (
+        0
+        <= details["controlling_humidity_sensor_count"]
+        <= details["humidity_sensor_count"]
+    )
+    assert set(details) == {
+        "control_type",
+        "scale",
+        "has_mode",
+        "has_humidity_setpoint",
+        "has_dryness_setpoint",
+        "humidity_sensor_count",
+        "controlling_humidity_sensor_count",
+    }
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("internal", "internal"),
+        ("external", "external"),
+        ("%RH", "%RH"),
+        (None, None),
+        ("someone@example.com", "unrecognized_format"),
+        ("a value with spaces", "unrecognized_format"),
+        ("x" * 25, "unrecognized_format"),
+        (52, "unrecognized_format"),
+        ({"nested": "value"}, "unrecognized_format"),
+    ],
+)
+def test_dehumidifier_control_diagnostics_never_echo_free_text(value, expected) -> None:
+    """Only short enum-shaped values are shown; anything else is a placeholder."""
+    messages = build_initial_messages()
+    setup = next(m for m in messages if m["_type"] == "DeviceSetup")
+    setup["dehumidifier"]["controlType"] = value
+    messages[0]["humSensors"] = "not a list"
+    record = _record(build_hierarchy(), DEVICE_ID, messages)
+
+    details = dehumidifier_control_diagnostics(record)
+    assert details["control_type"] == expected
+    assert details["humidity_sensor_count"] == 0
+    assert details["controlling_humidity_sensor_count"] == 0
 
 
 def test_read_only_device_has_telemetry_but_no_control_entity() -> None:

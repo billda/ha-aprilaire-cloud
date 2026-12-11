@@ -99,7 +99,9 @@ To download diagnostics in Home Assistant:
 3. Use the diagnostics download option from the integration menu
 
 Generated diagnostics are designed to omit raw payloads and pseudonymize stable
-identifiers within one export, but review them before public upload. Users of
+identifiers within one export, but review them before public upload. For a
+dehumidifier they name its control type and scale setting, with no readings or
+setpoints. Users of
 older integration versions should assume diagnostics may contain identifiers.
 Never post credentials, tokens, raw API responses, addresses, contractor data,
 location/room names, device identifiers, or unsanitized entity IDs.

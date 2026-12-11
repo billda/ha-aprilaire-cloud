@@ -48,6 +48,9 @@ Entities and writes are then selected from fields the device actually reports:
 
 - internal `%RH` control with explicit `mode` and `humiditySetpoint` receives
   the full dehumidifier entity;
+- wireless-sensor `%RH` control is under test in the 0.4.2 beta: a device whose
+  setup reports the control type `wireless` receives the same entity without
+  the alert-limit number, pending confirmation on hardware;
 - external or partial control retains understood sensors and receives an
   on/off switch only when the vendor reports an applicable `mode`;
 - read/shared access receives state but no controls;
@@ -345,7 +348,8 @@ If you file a bug, please include:
 - a diagnostics download from the integration if possible
 
 Default diagnostics omit raw vendor payloads and pseudonymize identifiers
-within each export. Still review the file before publishing it. Never post
+within each export. For a dehumidifier they name its control type and scale
+setting, with no readings or setpoints. Still review the file before publishing it. Never post
 credentials, tokens, raw API captures, or identifying location/device data.
 
 ## Contributing

@@ -34,6 +34,7 @@ from .dehumidifier import (
     DehumidifierProfile,
     NormalizedDehumidifierState,
     NormalizedTemperatureProbe,
+    dehumidifier_control_diagnostics,
 )
 from .thermostat import (
     THERMOSTAT_REPORTING_TYPE,
@@ -243,6 +244,7 @@ __all__ = [
     "SetThermostatSetpoints",
     "SupportedDeviceSummary",
     "capabilities_for_record",
+    "dehumidifier_control_diagnostics",
     "dehumidifier_unsupported_reason",
     "evaluate_profile",
     "format_unsupported_reasons",

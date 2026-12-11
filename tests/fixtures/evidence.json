@@ -150,6 +150,7 @@
   "unknown": [
     "post-login registration request and response body contract",
     "safe target or dew-point write semantics for externally controlled dehumidifiers",
+    "cloud setup control type and humidity target write for a dehumidifier controlled from a wireless sensor",
     "raw API model and authoritative asOf sequence for the issue 8 setpoint capture",
     "Celsius-display thermostat setpoint PATCH contract",
     "whether both heat and cool values are mandatory in every thermostat mode",

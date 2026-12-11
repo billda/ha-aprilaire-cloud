@@ -22,6 +22,7 @@ from .models import DeviceRecord
 from .profiles import (
     NormalizedThermostatState,
     capabilities_for_record,
+    dehumidifier_control_diagnostics,
     normalize_device,
     status_requests_for_record,
 )
@@ -63,7 +64,7 @@ def _payload_shape(value: Any) -> Any:
 
 
 def _profile_diagnostics(device: DeviceRecord) -> dict[str, Any]:
-    """Return value-free profile diagnostics."""
+    """Return profile diagnostics with no readings, setpoints, or identifiers."""
     capabilities = capabilities_for_record(device)
     details: dict[str, Any] = {
         "status_payload_keys": sorted(device.status_payloads),
@@ -83,6 +84,9 @@ def _profile_diagnostics(device: DeviceRecord) -> dict[str, Any]:
             for command, capability in (capabilities.commands.items() if capabilities else ())
         },
     }
+
+    if device.profile_key == "dehumidifier":
+        details["dehumidifier"] = dehumidifier_control_diagnostics(device)
 
     if device.profile_key == "thermostat":
         normalized = normalize_device(device)

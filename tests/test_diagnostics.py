@@ -98,6 +98,13 @@ async def test_diagnostics_are_value_free_and_export_scoped(
     }
     assert diagnostics["snapshot"]["devices"]["device_1"]["model"] == "E100W"
     assert "payload_shapes" in diagnostics["snapshot"]["devices"]["device_1"]
+    control = diagnostics["snapshot"]["devices"]["device_1"]["profile_diagnostics"][
+        "dehumidifier"
+    ]
+    assert control["control_type"] == "internal"
+    assert control["scale"] == "%RH"
+    assert control["has_humidity_setpoint"] is True
+    assert control["has_dryness_setpoint"] is False
 
     forbidden_values = {
         USERNAME,
