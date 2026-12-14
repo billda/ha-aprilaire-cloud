@@ -26,17 +26,6 @@ from .base import (
 )
 from .common import coerce_bool, coerce_float, coerce_int, select_sensor_reading
 
-# Control types whose `%RH` setpoint the dehumidifier itself acts on.
-# "internal" is live-confirmed on an E100W.
-_CONFIRMED_SETPOINT_CONTROL_TYPES = frozenset({"internal"})
-# Discussion 22: an E130W that controls from a wireless sensor still takes its
-# `%RH` target from the official app. The setup value the cloud reports for
-# that mode has not been captured. "wireless" is the app's label for it, so
-# this entry is a hypothesis under test, reported as inferred evidence, and
-# must be confirmed or replaced by a diagnostics download before a stable
-# release.
-_UNCONFIRMED_SETPOINT_CONTROL_TYPES = frozenset({"wireless"})
-
 # Short vendor enum values (control type, scale) are safe to show in
 # diagnostics. Anything else is reported by shape only.
 _ENUM_TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9_%-]{0,23}|%RH")
@@ -105,13 +94,12 @@ def _capability(
     reason: str,
     minimum: float | None = None,
     maximum: float | None = None,
-    evidence: EvidenceLevel = EvidenceLevel.LIVE_CONFIRMED,
 ) -> CommandCapability:
-    """Build a command capability, live-confirmed unless stated otherwise."""
+    """Build a live-confirmed command capability."""
     access_reason = _write_reason(record)
     return CommandCapability(
         type=command_type,
-        evidence=evidence,
+        evidence=EvidenceLevel.LIVE_CONFIRMED,
         writable=available and access_reason is None,
         unavailable_reason=access_reason or (None if available else reason),
         minimum=minimum,
@@ -264,22 +252,10 @@ class DehumidifierProfile:
         alerts = alerts if isinstance(alerts, dict) else {}
         filter_service = status.get("filterService")
         filter_service = filter_service if isinstance(filter_service, dict) else {}
-        control_type = setup.get("controlType")
-        percent_scale = (
-            setup.get("scale") == DEHUMIDIFIER_SCALE
+        internal_percent = (
+            setup.get("controlType") == "internal"
+            and setup.get("scale") == DEHUMIDIFIER_SCALE
             and "drynessSetpoint" not in settings
-        )
-        internal_percent = control_type == "internal" and percent_scale
-        unconfirmed_setpoint = (
-            isinstance(control_type, str)
-            and control_type in _UNCONFIRMED_SETPOINT_CONTROL_TYPES
-        )
-        setpoint_percent = percent_scale and (
-            unconfirmed_setpoint
-            or (
-                isinstance(control_type, str)
-                and control_type in _CONFIRMED_SETPOINT_CONTROL_TYPES
-            )
         )
         can_power = (
             record.hierarchy.access == "manage"
@@ -287,7 +263,7 @@ class DehumidifierProfile:
         )
         can_target = (
             record.hierarchy.access == "manage"
-            and setpoint_percent
+            and internal_percent
             and "humiditySetpoint" in settings
         )
         can_alert = (
@@ -356,16 +332,11 @@ class DehumidifierProfile:
             ),
             CommandType.DEHUMIDIFIER_TARGET: _capability(
                 CommandType.DEHUMIDIFIER_TARGET,
-                available=setpoint_percent and "humiditySetpoint" in settings,
+                available=internal_percent and "humiditySetpoint" in settings,
                 record=record,
                 reason="humidity_target_not_applicable",
                 minimum=40,
                 maximum=80,
-                evidence=(
-                    EvidenceLevel.INFERRED
-                    if unconfirmed_setpoint
-                    else EvidenceLevel.LIVE_CONFIRMED
-                ),
             ),
             CommandType.DEHUMIDIFIER_HIGH_HUMIDITY_ALERT: _capability(
                 CommandType.DEHUMIDIFIER_HIGH_HUMIDITY_ALERT,

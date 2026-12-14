@@ -96,16 +96,11 @@ def test_external_control_target_behavior_remains_explicitly_unknown() -> None:
     assert unknown_behavior in evidence["unknown"]
 
 
-def test_wireless_control_target_stays_listed_as_unknown_while_unconfirmed() -> None:
-    """A control type enabled on a hypothesis must stay in the unknown list."""
-    from custom_components.aprilaire_cloud.profiles import dehumidifier
-
+def test_wireless_control_target_is_listed_as_unknown() -> None:
+    """Wireless-sensor dehumidifier control has no evidence yet (discussion 22)."""
     evidence = _load_fixture("evidence.json")
-    unknown_behavior = (
+
+    assert (
         "cloud setup control type and humidity target write for a "
         "dehumidifier controlled from a wireless sensor"
-    )
-
-    assert dehumidifier._UNCONFIRMED_SETPOINT_CONTROL_TYPES == {"wireless"}
-    assert unknown_behavior in evidence["unknown"]
-    assert dehumidifier._CONFIRMED_SETPOINT_CONTROL_TYPES == {"internal"}
+    ) in evidence["unknown"]

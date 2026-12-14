@@ -137,7 +137,7 @@ observed settings key for that device. Missing or unknown access is read-only.
 | External/remote dehumidifier telemetry | `live_confirmed` community report for external control | Read sensors whose fields are present |
 | External/remote dehumidifier on/off | `live_confirmed` community report for external control | Exposed as an on/off switch only when `mode` is explicitly reported |
 | External/remote humidity/dew-point target | `unknown` / inapplicable | Disabled |
-| Wireless-sensor `%RH` target | `inferred` from the discussion 22 description; the setup value and the write are untested | Beta hypothesis in 0.4.2b1: enabled only when setup reports the exact control type `wireless`, a `%RH` scale, and `humiditySetpoint`, using the E100W payload and 40–80% range. The capability reports `inferred` evidence. The high-humidity alert limit stays internal-only. To be confirmed, corrected, or removed from the reporter's diagnostics before a stable release |
+| Wireless-sensor `%RH` target | `unknown`; discussion 22 is a description only, with no capture or diagnostics | Disabled. Diagnostics name the control type and scale from 0.4.2, so one download from an affected device shows the value to support |
 | 8920W temperature/humidity and HVAC action | `live_confirmed` issue 8 and reporter branch | Exact `8920W`/`8920W_GS` contracts use native-Celsius values; read from observed sensor arrays and separate heat/cool/fan fields, including `stage1` |
 | 8920W mode, fan, and hold | `live_confirmed` community report and reporter branch | Enabled only for exact `8920W`/`8920W_GS` identifiers and the observed key style/value set; captured `circ` is normalized to Home Assistant's `circulate` |
 | 8920W heat/cool setpoints | PATCH keys/unit/pair/precision `captured` plus reporter `fork_code`; app limits/deadband/hold behavior `live_confirmed` | Enabled only for exact `8920W`/`8920W_GS`, `manage` access, exactly one reported zone, explicit Fahrenheit display preference, native-Celsius values, exact numeric `heat`/`cool` keys, and Home Assistant configured for Fahrenheit. Requests snap to whole °F, enforce separate reported limits, and send both values atomically. A single changed target that would break the 3°F gap moves the unchanged companion to exactly 3°F away; a request that changes both targets into the gap, or would move the companion out of range, is rejected. Other contracts stay read-only |
@@ -220,9 +220,9 @@ Celsius `scale` keeps an 8920W read-only, and a setup unit always wins over
   explicit mode fields is unknown.
 - The `controlType` value the cloud reports when a dehumidifier controls from
   a wireless sensor is unknown, and so is whether the E100W target write
-  applies in that mode (discussion 22). `wireless` is enabled as a guess in
-  0.4.2b1 so the reporter can test it. Diagnostics now show the control type
-  and scale values so a download settles the first question either way.
+  applies in that mode (discussion 22). The target stays disabled there.
+  Diagnostics show the control type and scale values from 0.4.2, so a
+  download from such a device settles the first question.
 - Other thermostat and IAQ model families need independent captures; shared
   mobile-app code is not sufficient evidence.
 
