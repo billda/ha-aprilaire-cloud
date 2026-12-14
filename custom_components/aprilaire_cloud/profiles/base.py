@@ -31,6 +31,8 @@ class CommandType(StrEnum):
     THERMOSTAT_HOLD = "thermostat_hold"
     ATTACHED_HUMIDIFIER_POWER = "attached_humidifier_power"
     ATTACHED_HUMIDIFIER_TARGET = "attached_humidifier_target"
+    ATTACHED_DEHUMIDIFIER_POWER = "attached_dehumidifier_power"
+    ATTACHED_DEHUMIDIFIER_TARGET = "attached_dehumidifier_target"
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +115,26 @@ class SetAttachedHumidifierTarget:
     type: CommandType = field(init=False, default=CommandType.ATTACHED_HUMIDIFIER_TARGET)
 
 
+@dataclass(frozen=True, slots=True)
+class SetAttachedDehumidifierPower:
+    """Enable or disable a thermostat-attached dehumidifier."""
+
+    enabled: bool
+    type: CommandType = field(
+        init=False, default=CommandType.ATTACHED_DEHUMIDIFIER_POWER
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class SetAttachedDehumidifierTarget:
+    """Set the %RH target of a thermostat-attached dehumidifier."""
+
+    humidity: int
+    type: CommandType = field(
+        init=False, default=CommandType.ATTACHED_DEHUMIDIFIER_TARGET
+    )
+
+
 type DeviceCommand = (
     SetDehumidifierPower
     | SetDehumidifierTarget
@@ -123,6 +145,8 @@ type DeviceCommand = (
     | SetThermostatHold
     | SetAttachedHumidifierPower
     | SetAttachedHumidifierTarget
+    | SetAttachedDehumidifierPower
+    | SetAttachedDehumidifierTarget
 )
 
 

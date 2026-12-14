@@ -43,6 +43,9 @@
       },
       "attached_humidifier": {
         "name": "Attached humidifier"
+      },
+      "attached_dehumidifier": {
+        "name": "Attached dehumidifier"
       }
     },
     "switch": {

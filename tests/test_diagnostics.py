@@ -157,6 +157,8 @@ async def test_diagnostics_include_value_free_thermostat_shape(
         "thermostatSZ3",
     ]
     assert profile["capability_names"] == [
+        "attached_dehumidifier_power",
+        "attached_dehumidifier_target",
         "attached_humidifier_power",
         "attached_humidifier_target",
         "thermostat_fan",

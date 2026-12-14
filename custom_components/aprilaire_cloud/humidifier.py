@@ -21,9 +21,12 @@ from .entity import (
 )
 from .profiles import (
     CommandType,
+    NormalizedAttachedDehumidifierState,
     NormalizedAttachedHumidifierState,
     NormalizedDehumidifierState,
     NormalizedThermostatState,
+    SetAttachedDehumidifierPower,
+    SetAttachedDehumidifierTarget,
     SetAttachedHumidifierPower,
     SetAttachedHumidifierTarget,
     SetDehumidifierPower,
@@ -51,6 +54,12 @@ async def async_setup_entry(hass, entry: AprilaireCloudConfigEntry, async_add_en
                 yield DynamicEntityDescriptor(
                     unique_id=f"{device_id}_attached_humidifier",
                     factory=AprilaireAttachedHumidifierEntity,
+                    args=(coordinator, device_id),
+                )
+            elif key == "attached_dehumidifier":
+                yield DynamicEntityDescriptor(
+                    unique_id=f"{device_id}_attached_dehumidifier",
+                    factory=AprilaireAttachedDehumidifierEntity,
                     args=(coordinator, device_id),
                 )
 
@@ -246,6 +255,109 @@ class AprilaireAttachedHumidifierEntity(AprilaireCloudEntity, HumidifierEntity):
                     "equipment_status": state.equipment_status,
                     "water_panel_remaining": state.water_panel_remaining,
                     "water_panel_needs_service": state.water_panel_needs_service,
+                }
+            )
+        return attrs
+
+
+class AprilaireAttachedDehumidifierEntity(AprilaireCloudEntity, HumidifierEntity):
+    """A whole-home dehumidifier driven by a thermostat's control module."""
+
+    _attr_device_class = HumidifierDeviceClass.DEHUMIDIFIER
+    _attr_translation_key = "attached_dehumidifier"
+    _attr_target_humidity_step = 1
+
+    def __init__(
+        self,
+        coordinator: AprilaireCloudDataUpdateCoordinator,
+        device_id: str,
+    ) -> None:
+        """Initialize the global attached dehumidifier entity."""
+        super().__init__(coordinator, device_id, "attached_dehumidifier")
+        device = coordinator.data.devices.get(device_id)
+        profile = get_profile(device.profile_key) if device is not None else None
+        capability = (
+            profile.capabilities(device).commands.get(
+                CommandType.ATTACHED_DEHUMIDIFIER_TARGET
+            )
+            if profile is not None and device is not None
+            else None
+        )
+        if capability is not None and capability.minimum is not None:
+            self._attr_min_humidity = capability.minimum
+        if capability is not None and capability.maximum is not None:
+            self._attr_max_humidity = capability.maximum
+
+    @property
+    def _normalized_dehumidifier(self) -> NormalizedAttachedDehumidifierState | None:
+        """Return the normalized global dehumidifier state."""
+        normalized = cast(NormalizedThermostatState | None, self.normalized_state)
+        return None if normalized is None else normalized.attached_dehumidifier
+
+    @property
+    def current_humidity(self) -> float | None:
+        """Return the thermostat's indoor humidity."""
+        state = self._normalized_dehumidifier
+        return None if state is None else state.current_humidity
+
+    @property
+    def target_humidity(self) -> float | None:
+        """Return the reported dehumidify setpoint."""
+        state = self._normalized_dehumidifier
+        return None if state is None else state.target_humidity
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return the reported dehumidifier mode."""
+        state = self._normalized_dehumidifier
+        if state is None or state.mode not in {"on", "off"}:
+            return None
+        return state.mode == "on"
+
+    @property
+    def action(self) -> HumidifierAction | None:
+        """Map only understood attached-dehumidifier statuses."""
+        state = self._normalized_dehumidifier
+        if state is None:
+            return None
+        if self.is_on is False:
+            return HumidifierAction.OFF
+        if state.equipment_status in {"active", "dehumidifying"}:
+            return HumidifierAction.DRYING
+        if state.equipment_status in {"idle", "inactive"}:
+            return HumidifierAction.IDLE
+        return None
+
+    async def async_turn_on(self, **kwargs) -> None:
+        """Enable the attached dehumidifier."""
+        await self._async_execute(SetAttachedDehumidifierPower(enabled=True))
+
+    async def async_turn_off(self, **kwargs) -> None:
+        """Disable the attached dehumidifier."""
+        await self._async_execute(SetAttachedDehumidifierPower(enabled=False))
+
+    async def async_set_humidity(self, humidity: int) -> None:
+        """Set the attached dehumidifier target."""
+        await self._async_execute(SetAttachedDehumidifierTarget(humidity=humidity))
+
+    async def _async_execute(
+        self,
+        command: SetAttachedDehumidifierPower | SetAttachedDehumidifierTarget,
+    ) -> None:
+        """Execute one profile-owned attached-dehumidifier command."""
+        await async_execute_device_command(self.coordinator, self._device_id, command)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str | int | bool | None]:
+        """Expose understood service state without fabricating missing values."""
+        attrs = dict(super().extra_state_attributes)
+        state = self._normalized_dehumidifier
+        if state is not None:
+            attrs.update(
+                {
+                    "equipment_status": state.equipment_status,
+                    "service_remaining": state.service_remaining,
+                    "needs_service": state.needs_service,
                 }
             )
         return attrs

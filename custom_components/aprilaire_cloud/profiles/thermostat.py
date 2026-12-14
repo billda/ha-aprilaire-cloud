@@ -19,6 +19,8 @@ from .base import (
     EvidenceLevel,
     ProfileEntitySet,
     ProfileStatusRequest,
+    SetAttachedDehumidifierPower,
+    SetAttachedDehumidifierTarget,
     SetAttachedHumidifierPower,
     SetAttachedHumidifierTarget,
     SetThermostatFan,
@@ -197,12 +199,28 @@ class NormalizedAttachedHumidifierState:
 
 
 @dataclass(frozen=True, slots=True)
+class NormalizedAttachedDehumidifierState:
+    """Global dehumidifier attached to a thermostat's equipment control module."""
+
+    installed: bool
+    mode: str | None = None
+    current_humidity: float | None = None
+    target_humidity: int | None = None
+    equipment_status: str | None = None
+    min_target: int | None = None
+    max_target: int | None = None
+    service_remaining: int | None = None
+    needs_service: bool | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class NormalizedThermostatState:
     """Normalized thermostat state consumed by entities."""
 
     zones: dict[str, NormalizedThermostatZoneState] = field(default_factory=dict)
     iaq: dict[str, NormalizedThermostatIAQState] = field(default_factory=dict)
     attached_humidifier: NormalizedAttachedHumidifierState | None = None
+    attached_dehumidifier: NormalizedAttachedDehumidifierState | None = None
     temperature_unit: str | None = None
 
 
@@ -672,6 +690,7 @@ class ThermostatProfile:
             zones=zones,
             iaq=self._normalize_iaq(record),
             attached_humidifier=self._normalize_attached_humidifier(record, zones),
+            attached_dehumidifier=self._normalize_attached_dehumidifier(record, zones),
             temperature_unit=(native_units.pop() if len(native_units) == 1 else None),
         )
 
@@ -774,7 +793,14 @@ class ThermostatProfile:
         dynamic.extend(attached_sensors)
         entities = ProfileEntitySet(
             climate_keys=tuple(f"thermostat_{zone.lower()}" for zone in zones),
-            humidifier_keys=("attached_humidifier",) if attached is not None else (),
+            humidifier_keys=(
+                (("attached_humidifier",) if attached is not None else ())
+                + (
+                    ("attached_dehumidifier",)
+                    if self._attached_dehumidifier_controllable(record, normalized)
+                    else ()
+                )
+            ),
             dynamic_sensor_keys=tuple(dynamic),
             binary_sensor_keys=tuple(binary),
         )
@@ -792,6 +818,13 @@ class ThermostatProfile:
             )
             for command_type in command_types
         }
+        for command_type in (
+            CommandType.ATTACHED_DEHUMIDIFIER_POWER,
+            CommandType.ATTACHED_DEHUMIDIFIER_TARGET,
+        ):
+            commands[command_type] = self._attached_dehumidifier_capability(
+                record, command_type, normalized.attached_dehumidifier
+            )
         optional_equipment = tuple(
             kind
             for kind, (status_key, _, payload_keys) in THERMOSTAT_IAQ_EQUIPMENT.items()
@@ -899,6 +932,72 @@ class ThermostatProfile:
             allowed_values=allowed,
         )
 
+    def _attached_dehumidifier_controllable(
+        self,
+        record: DeviceRecord,
+        normalized: NormalizedThermostatState,
+    ) -> bool:
+        """Return whether the attached dehumidifier entity should exist."""
+        state = normalized.attached_dehumidifier
+        return (
+            state is not None
+            and _thermostat_model(record) in _CONFIRMED_8920W_MODELS
+            and state.mode in {"on", "off"}
+            and state.target_humidity is not None
+        )
+
+    def _attached_dehumidifier_capability(
+        self,
+        record: DeviceRecord,
+        command_type: CommandType,
+        state: NormalizedAttachedDehumidifierState | None,
+    ) -> CommandCapability:
+        """Gate attached-dehumidifier writes on the captured 8920W_GS contract.
+
+        Captured from the official iOS app (2.31.39) against an 8920W_GS
+        (firmware 3.04.5), each answered 200 and reflected on the thermostat:
+        PATCH /{deviceId}/settings {"dehumidifier": {"humiditySetpoint": 55}}
+        PATCH /{deviceId}/settings {"dehumidifier": {"mode": "off"}} / "on".
+        """
+        access_reason = (
+            None if record.hierarchy.access == "manage" else "account_access_read_only"
+        )
+        settings = record.effective_device_settings.get("dehumidifier")
+        settings = settings if isinstance(settings, dict) else {}
+        model_confirmed = _thermostat_model(record) in _CONFIRMED_8920W_MODELS
+        minimum: float | None = None
+        maximum: float | None = None
+        unit: str | None = None
+        if command_type is CommandType.ATTACHED_DEHUMIDIFIER_POWER:
+            available = (
+                model_confirmed
+                and state is not None
+                and settings.get("mode") in {"on", "off"}
+            )
+        else:
+            available = (
+                model_confirmed
+                and state is not None
+                and "humiditySetpoint" in settings
+                and state.min_target is not None
+                and state.max_target is not None
+            )
+            if available and state is not None:
+                minimum = state.min_target
+                maximum = state.max_target
+                unit = "%RH"
+        return CommandCapability(
+            type=command_type,
+            evidence=EvidenceLevel.CAPTURED,
+            writable=available and access_reason is None,
+            unavailable_reason=access_reason
+            or (None if available else "command_contract_unavailable"),
+            minimum=minimum,
+            maximum=maximum,
+            step=1 if minimum is not None else None,
+            unit=unit,
+        )
+
     def encode_command(
         self,
         record: DeviceRecord,
@@ -914,7 +1013,15 @@ class ThermostatProfile:
             )
         payload: dict[str, Any]
         encoded_command = command
-        if isinstance(command, SetAttachedHumidifierPower):
+        if isinstance(command, SetAttachedDehumidifierPower):
+            payload = {"dehumidifier": {"mode": "on" if command.enabled else "off"}}
+        elif isinstance(command, SetAttachedDehumidifierTarget):
+            self._validate_numeric(command.humidity, capability)
+            if int(command.humidity) != command.humidity:
+                raise CommandValidationError("humidity target must be a whole percent")
+            encoded_command = SetAttachedDehumidifierTarget(humidity=int(command.humidity))
+            payload = {"dehumidifier": {"humiditySetpoint": int(command.humidity)}}
+        elif isinstance(command, SetAttachedHumidifierPower):
             payload = {"humidifier": {"mode": "on" if command.enabled else "off"}}
         elif isinstance(command, SetAttachedHumidifierTarget):
             self._validate_numeric(command.humidity, capability)
@@ -1173,7 +1280,17 @@ class ThermostatProfile:
         """Compare normalized confirmed state with numeric tolerance."""
         normalized = self.normalize(replace(record, pending_device_settings={}))
         confirmed = False
-        if isinstance(command, SetAttachedHumidifierPower):
+        if isinstance(command, SetAttachedDehumidifierPower):
+            dstate = normalized.attached_dehumidifier
+            confirmed = dstate is not None and dstate.mode == (
+                "on" if command.enabled else "off"
+            )
+        elif isinstance(command, SetAttachedDehumidifierTarget):
+            dstate = normalized.attached_dehumidifier
+            confirmed = (
+                dstate is not None and dstate.target_humidity == command.humidity
+            )
+        elif isinstance(command, SetAttachedHumidifierPower):
             state = normalized.attached_humidifier
             confirmed = state is not None and state.mode == (
                 "on" if command.enabled else "off"
@@ -1308,6 +1425,54 @@ class ThermostatProfile:
             ),
             water_panel_remaining=coerce_int(panel.get("remaining")),
             water_panel_needs_service=coerce_bool(panel.get("needsService")),
+        )
+
+    def _normalize_attached_dehumidifier(
+        self,
+        record: DeviceRecord,
+        zones: dict[str, NormalizedThermostatZoneState],
+    ) -> NormalizedAttachedDehumidifierState | None:
+        """Normalize the global attached dehumidifier without assigning a zone."""
+        status_key, _, payload_keys = THERMOSTAT_IAQ_EQUIPMENT["dehumidifier"]
+        if _explicit_equipment_installation(record, payload_keys, status_key) is not True:
+            return None
+        settings = record.effective_device_settings.get("dehumidifier")
+        settings = settings if isinstance(settings, dict) else {}
+        setup = record.device_setup.get("dehumidifier")
+        setup = setup if isinstance(setup, dict) else {}
+        limits = setup.get("setPointLimits")
+        limits = limits if isinstance(limits, dict) else {}
+        status = record.status_payloads.get(status_key)
+        status = status if isinstance(status, dict) else {}
+        service = status.get("service")
+        service = service if isinstance(service, dict) else {}
+        current_humidity = select_sensor_reading(status.get("humSensors"))
+        if current_humidity is None and len(zones) == 1:
+            current_humidity = next(iter(zones.values())).current_humidity
+        min_target = coerce_int(limits.get("minHumiditySetpoint"))
+        max_target = coerce_int(limits.get("maxHumiditySetpoint"))
+        if (
+            min_target is None
+            or max_target is None
+            or not 0 < min_target < max_target <= 100
+        ):
+            min_target = max_target = None
+        return NormalizedAttachedDehumidifierState(
+            installed=True,
+            mode=(
+                normalize_string(settings.get("mode"))
+                if "mode" in settings
+                else None
+            ),
+            current_humidity=current_humidity,
+            target_humidity=coerce_int(settings.get("humiditySetpoint")),
+            equipment_status=_normalized_status(
+                first_present(status, "equipmentStatus")
+            ),
+            min_target=min_target,
+            max_target=max_target,
+            service_remaining=coerce_int(service.get("remaining")),
+            needs_service=coerce_bool(service.get("needsService")),
         )
 
     @staticmethod
