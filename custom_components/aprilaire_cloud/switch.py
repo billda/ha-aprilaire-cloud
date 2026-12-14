@@ -11,16 +11,14 @@ from .data import AprilaireCloudConfigEntry
 from .entity import (
     AprilaireCloudEntity,
     DynamicEntityDescriptor,
-    raise_ha_write_error,
+    async_execute_device_command,
     setup_dynamic_platform_entities,
 )
 from .profiles import (
-    AprilaireCommandError,
     NormalizedDehumidifierState,
     SetDehumidifierPower,
     get_profile,
 )
-from .vendor import AprilaireCloudApiError, AprilaireCloudRateLimitError
 
 
 async def async_setup_entry(hass, entry: AprilaireCloudConfigEntry, async_add_entities) -> None:
@@ -76,14 +74,6 @@ class AprilaireDehumidifierPowerSwitch(AprilaireCloudEntity, SwitchEntity):
 
     async def _async_set_power(self, enabled: bool) -> None:
         """Execute the profile-owned power command."""
-        try:
-            await self.coordinator.async_execute_command(
-                self._device_id,
-                SetDehumidifierPower(enabled=enabled),
-            )
-        except (
-            AprilaireCommandError,
-            AprilaireCloudRateLimitError,
-            AprilaireCloudApiError,
-        ) as err:
-            raise_ha_write_error(err)
+        await async_execute_device_command(
+            self.coordinator, self._device_id, SetDehumidifierPower(enabled=enabled)
+        )

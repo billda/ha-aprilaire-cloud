@@ -13,7 +13,7 @@ from functools import partial
 from time import monotonic
 from typing import Any
 
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
@@ -432,7 +432,21 @@ class AprilaireCloudDataUpdateCoordinator(DataUpdateCoordinator[AprilaireSnapsho
         profile = get_profile(record.profile_key)
         if profile is None:
             raise AprilaireCloudWriteError("AprilAire device profile is unavailable")
-        await self._async_write_device_settings(device_id, command)
+        try:
+            await self._async_write_device_settings(device_id, command)
+        except AprilaireCloudInvalidCredentialsError as err:
+            self._start_reauth()
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="reauth_required",
+            ) from err
+        except AprilaireCloudAuthenticationError as err:
+            # The sign-in could not be renewed, for example because the
+            # network was down while the token was due. Nothing was applied.
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="sign_in_unavailable",
+            ) from err
 
     def _start_reauth(self) -> None:
         """Ask the user for new credentials after a definite rejection."""
@@ -553,7 +567,11 @@ class AprilaireCloudDataUpdateCoordinator(DataUpdateCoordinator[AprilaireSnapsho
                 self._sync_write_state(device_id, confirmed_settings=None)
                 self._publish_snapshot()
             raise
-        except (AprilaireCloudApiError, AprilaireCloudCommunicationError):
+        except Exception:
+            # Every failure, whatever its type, must drop the optimistic value
+            # this write published. An overlay left behind keeps masking the
+            # real state on later updates. Listing error types here once let
+            # an authentication failure slip through.
             if payload is not None:
                 self._clear_pending_device_settings(device_id, payload)
                 self._sync_write_state(device_id, confirmed_settings=None)

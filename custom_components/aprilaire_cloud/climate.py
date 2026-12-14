@@ -25,7 +25,7 @@ from .data import AprilaireCloudConfigEntry
 from .entity import (
     AprilaireCloudEntity,
     DynamicEntityDescriptor,
-    raise_ha_write_error,
+    async_execute_device_command,
     setup_dynamic_platform_entities,
 )
 from .profiles import (
@@ -41,7 +41,6 @@ from .profiles import (
     SetThermostatSetpoints,
     get_profile,
 )
-from .vendor import AprilaireCloudApiError, AprilaireCloudRateLimitError
 
 # A request counts as adjusted when a sent target differs from the requested
 # one by more than wire rounding. The smallest real adjustment is one grid step.
@@ -492,14 +491,7 @@ class AprilaireThermostatClimateEntity(AprilaireCloudEntity, ClimateEntity):
 
     async def _async_execute(self, command: DeviceCommand) -> None:
         """Execute a profile-owned thermostat command."""
-        try:
-            await self.coordinator.async_execute_command(self._device_id, command)
-        except (
-            AprilaireCommandError,
-            AprilaireCloudRateLimitError,
-            AprilaireCloudApiError,
-        ) as err:
-            raise_ha_write_error(err)
+        await async_execute_device_command(self.coordinator, self._device_id, command)
 
     @property
     def extra_state_attributes(self) -> dict[str, str | None]:

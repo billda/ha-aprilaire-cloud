@@ -13,16 +13,14 @@ from .data import AprilaireCloudConfigEntry
 from .entity import (
     AprilaireCloudEntity,
     DynamicEntityDescriptor,
-    raise_ha_write_error,
+    async_execute_device_command,
     setup_dynamic_platform_entities,
 )
 from .profiles import (
-    AprilaireCommandError,
     NormalizedDehumidifierState,
     SetHighHumidityAlert,
     get_profile,
 )
-from .vendor import AprilaireCloudApiError, AprilaireCloudRateLimitError
 
 ALERT_LIMIT_DESCRIPTIONS: dict[str, dict[str, str | float]] = {
     "high_humidity": {
@@ -90,13 +88,6 @@ class AprilaireAlertLimitNumber(AprilaireCloudEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         """Write a new alert threshold."""
-        try:
-            await self.coordinator.async_execute_command(
-                self._device_id, SetHighHumidityAlert(humidity=int(value))
-            )
-        except (
-            AprilaireCommandError,
-            AprilaireCloudRateLimitError,
-            AprilaireCloudApiError,
-        ) as err:
-            raise_ha_write_error(err)
+        await async_execute_device_command(
+            self.coordinator, self._device_id, SetHighHumidityAlert(humidity=int(value))
+        )

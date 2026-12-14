@@ -16,11 +16,10 @@ from .data import AprilaireCloudConfigEntry
 from .entity import (
     AprilaireCloudEntity,
     DynamicEntityDescriptor,
-    raise_ha_write_error,
+    async_execute_device_command,
     setup_dynamic_platform_entities,
 )
 from .profiles import (
-    AprilaireCommandError,
     CommandType,
     NormalizedAttachedHumidifierState,
     NormalizedDehumidifierState,
@@ -31,7 +30,6 @@ from .profiles import (
     SetDehumidifierTarget,
     get_profile,
 )
-from .vendor import AprilaireCloudApiError, AprilaireCloudRateLimitError
 
 
 async def async_setup_entry(hass, entry: AprilaireCloudConfigEntry, async_add_entities) -> None:
@@ -123,42 +121,21 @@ class AprilaireCloudHumidifierEntity(AprilaireCloudEntity, HumidifierEntity):
 
     async def async_turn_on(self, **kwargs) -> None:
         """Turn the device on."""
-        try:
-            await self.coordinator.async_execute_command(
-                self._device_id, SetDehumidifierPower(enabled=True)
-            )
-        except (
-            AprilaireCommandError,
-            AprilaireCloudRateLimitError,
-            AprilaireCloudApiError,
-        ) as err:
-            raise_ha_write_error(err)
+        await async_execute_device_command(
+            self.coordinator, self._device_id, SetDehumidifierPower(enabled=True)
+        )
 
     async def async_turn_off(self, **kwargs) -> None:
         """Turn the device off."""
-        try:
-            await self.coordinator.async_execute_command(
-                self._device_id, SetDehumidifierPower(enabled=False)
-            )
-        except (
-            AprilaireCommandError,
-            AprilaireCloudRateLimitError,
-            AprilaireCloudApiError,
-        ) as err:
-            raise_ha_write_error(err)
+        await async_execute_device_command(
+            self.coordinator, self._device_id, SetDehumidifierPower(enabled=False)
+        )
 
     async def async_set_humidity(self, humidity: int) -> None:
         """Set the target humidity."""
-        try:
-            await self.coordinator.async_execute_command(
-                self._device_id, SetDehumidifierTarget(humidity=humidity)
-            )
-        except (
-            AprilaireCommandError,
-            AprilaireCloudRateLimitError,
-            AprilaireCloudApiError,
-        ) as err:
-            raise_ha_write_error(err)
+        await async_execute_device_command(
+            self.coordinator, self._device_id, SetDehumidifierTarget(humidity=humidity)
+        )
 
     @property
     def extra_state_attributes(self) -> dict[str, str | float | int | bool | None]:
@@ -256,14 +233,7 @@ class AprilaireAttachedHumidifierEntity(AprilaireCloudEntity, HumidifierEntity):
         command: SetAttachedHumidifierPower | SetAttachedHumidifierTarget,
     ) -> None:
         """Execute one profile-owned attached-humidifier command."""
-        try:
-            await self.coordinator.async_execute_command(self._device_id, command)
-        except (
-            AprilaireCommandError,
-            AprilaireCloudRateLimitError,
-            AprilaireCloudApiError,
-        ) as err:
-            raise_ha_write_error(err)
+        await async_execute_device_command(self.coordinator, self._device_id, command)
 
     @property
     def extra_state_attributes(self) -> dict[str, str | int | bool | None]:

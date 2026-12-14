@@ -17,6 +17,7 @@ from .models import DeviceRecord
 from .profiles import (
     AprilaireCommandError,
     CommandValidationError,
+    DeviceCommand,
     DeviceProfile,
     get_profile,
     normalize_device,
@@ -58,6 +59,23 @@ def raise_ha_write_error(err: Exception) -> None:
         ) from err
 
     raise err
+
+
+async def async_execute_device_command(
+    coordinator: AprilaireCloudDataUpdateCoordinator,
+    device_id: str,
+    command: DeviceCommand,
+) -> None:
+    """Execute one command for an entity and translate every typed failure.
+
+    Every write entity goes through here, so the set of handled failures is
+    defined once. The coordinator already raises a translated error for
+    authentication failures.
+    """
+    try:
+        await coordinator.async_execute_command(device_id, command)
+    except (AprilaireCommandError, AprilaireCloudApiError) as err:
+        raise_ha_write_error(err)
 
 
 def setup_dynamic_platform_entities(

@@ -168,8 +168,14 @@
     "rate_limited": {
       "message": "AprilAire Cloud is throttling requests. Retry in {seconds} seconds."
     },
+    "reauth_required": {
+      "message": "AprilAire rejected the saved sign-in, so the change was not applied. Reauthenticate the AprilAire Cloud integration to continue."
+    },
     "request_refused": {
       "message": "AprilAire request refused: {reason}."
+    },
+    "sign_in_unavailable": {
+      "message": "The AprilAire sign-in could not be renewed, so the change was not applied. Check the internet connection and try again."
     },
     "write_failed": {
       "message": "The requested AprilAire change could not be applied."
