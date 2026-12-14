@@ -249,6 +249,11 @@ class CognitoAuthProvider:
         self._last_operation: AuthOperation | None = None
         self._last_outcome: str | None = None
         self._last_error_code: str | None = None
+        # Set when a full login proves the stored credentials are rejected.
+        # No further sign-in is attempted for this provider after that: every
+        # retry with a rejected password counts toward an account lockout, and
+        # only new credentials (a new provider, built by reauth) can help.
+        self._credentials_rejected_code: str | None = None
         digest = hashlib.sha256(username.encode()).digest()
         self._proactive_jitter = timedelta(
             seconds=int.from_bytes(digest[:4]) % PROACTIVE_FULL_LOGIN_JITTER_SECONDS
@@ -266,9 +271,15 @@ class CognitoAuthProvider:
             last_error_code=self._last_error_code,
         )
 
+    @property
+    def credentials_rejected(self) -> bool:
+        """Return whether a full login proved the stored credentials invalid."""
+        return self._credentials_rejected_code is not None
+
     async def async_authenticate(self) -> None:
         """Perform an explicit full login."""
         async with self._lock:
+            self._raise_if_credentials_rejected()
             await self._async_full_login_locked()
 
     async def async_get_id_token(self, *, force_refresh: bool = False) -> str:
@@ -284,6 +295,7 @@ class CognitoAuthProvider:
             ):
                 return self._id_token
 
+            self._raise_if_credentials_rejected()
             proactive = self._proactive_full_login_due(now)
             if proactive:
                 try:
@@ -306,6 +318,13 @@ class CognitoAuthProvider:
         if self._token_expires_at is None:
             return True
         return self._now() >= self._token_expires_at - timedelta(seconds=seconds)
+
+    def _raise_if_credentials_rejected(self) -> None:
+        """Fail without contacting AprilAire once the credentials are rejected."""
+        if self._credentials_rejected_code is not None:
+            raise AprilaireCloudInvalidCredentialsError(
+                self._credentials_rejected_code, AuthOperation.FULL_LOGIN
+            )
 
     def _proactive_full_login_due(self, now: datetime) -> bool:
         """Return whether full-login age should be reset on this renewal."""
@@ -366,6 +385,12 @@ class CognitoAuthProvider:
         failure = _classify_exception(error, operation=operation)
         if failure.kind is AuthFailureKind.INVALID_CREDENTIALS:
             self._record_failure(operation, failure.code, "invalid_credentials")
+            self._credentials_rejected_code = failure.code
+            LOGGER.warning(
+                "AprilAire rejected the stored credentials (%s); no further sign-in "
+                "attempts will be made until the integration is reauthenticated",
+                failure.code,
+            )
             raise AprilaireCloudInvalidCredentialsError(failure.code, operation) from error
         if failure.kind in {AuthFailureKind.TRANSIENT, AuthFailureKind.REFRESH_REJECTED}:
             self._record_failure(operation, failure.code, "transient_error")

@@ -434,6 +434,17 @@ class AprilaireCloudDataUpdateCoordinator(DataUpdateCoordinator[AprilaireSnapsho
             raise AprilaireCloudWriteError("AprilAire device profile is unavailable")
         await self._async_write_device_settings(device_id, command)
 
+    def _start_reauth(self) -> None:
+        """Ask the user for new credentials after a definite rejection."""
+        if self.config_entry is None:
+            return
+        LOGGER.warning(
+            "AprilAire rejected the stored credentials for entry %s; starting "
+            "reauthentication",
+            self.config_entry.entry_id,
+        )
+        self.config_entry.async_start_reauth(self.hass)
+
     async def _async_write_device_settings(
         self,
         device_id: str,
@@ -796,6 +807,7 @@ class AprilaireCloudDataUpdateCoordinator(DataUpdateCoordinator[AprilaireSnapsho
                 location_id=location_id,
                 message_callback=self.async_process_messages,
                 state_callback=self.async_socket_state_changed,
+                credentials_rejected_callback=self._start_reauth,
             )
             self._websockets[location_id] = manager
             new_managers.append(manager)

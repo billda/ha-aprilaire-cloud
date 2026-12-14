@@ -24,11 +24,13 @@ from ..const import (
     WEBSOCKET_URL,
 )
 from ..models import SocketState
+from .auth import AprilaireCloudInvalidCredentialsError
 from .client import AprilaireCloudApiClient, AprilaireCloudCommunicationError
 from .events import WebSocketFrameKind, decode_websocket_text_frame
 
 MessageCallback = Callable[[str, list[dict[str, Any]]], Awaitable[None]]
 StateCallback = Callable[[SocketState], Awaitable[None]]
+CredentialsRejectedCallback = Callable[[], None]
 
 
 class AprilaireWebSocketProtocolError(AprilaireCloudCommunicationError):
@@ -163,6 +165,7 @@ class AprilaireLocationWebSocket:
         location_id: str,
         message_callback: MessageCallback,
         state_callback: StateCallback,
+        credentials_rejected_callback: CredentialsRejectedCallback | None = None,
     ) -> None:
         """Initialize the WebSocket manager."""
         self._client = client
@@ -170,6 +173,7 @@ class AprilaireLocationWebSocket:
         self._location_id = location_id
         self._message_callback = message_callback
         self._state_callback = state_callback
+        self._credentials_rejected_callback = credentials_rejected_callback
         self._runner_task: asyncio.Task[None] | None = None
         self._ping_task: asyncio.Task[None] | None = None
         self._stop_event = asyncio.Event()
@@ -225,6 +229,20 @@ class AprilaireLocationWebSocket:
                 delay = WEBSOCKET_RECONNECT_MIN_SECONDS
             except asyncio.CancelledError:
                 raise
+            except AprilaireCloudInvalidCredentialsError as err:
+                # Reconnecting cannot help and every attempt would be another
+                # login with a rejected password, which can lock the account.
+                # Stop here; reauthentication reloads the entry and builds a
+                # new transport.
+                LOGGER.warning(
+                    "AprilAire WebSocket for location %s stopped: the stored "
+                    "credentials were rejected; waiting for reauthentication",
+                    self._location_id,
+                )
+                await self._async_mark_disconnected(err)
+                if self._credentials_rejected_callback is not None:
+                    self._credentials_rejected_callback()
+                return
             except Exception as err:
                 LOGGER.warning("AprilAire WebSocket disconnected (%s)", type(err).__name__)
                 await self._async_mark_disconnected(err)

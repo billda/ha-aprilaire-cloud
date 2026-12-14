@@ -443,11 +443,13 @@ class FakeWebSocket:
         location_id,
         message_callback,
         state_callback,
+        credentials_rejected_callback=None,
     ) -> None:
         """Initialize the websocket."""
         self._location_id = location_id
         self._message_callback = message_callback
         self._state_callback = state_callback
+        self.credentials_rejected_callback = credentials_rejected_callback
         self.stopped = False
         FakeWebSocket.instances[location_id] = self
 
