@@ -48,9 +48,6 @@ Entities and writes are then selected from fields the device actually reports:
 
 - internal `%RH` control with explicit `mode` and `humiditySetpoint` receives
   the full dehumidifier entity;
-- wireless-sensor `%RH` control is under test in the 0.4.2 beta: a device whose
-  setup reports the control type `wireless` receives the same entity without
-  the alert-limit number, pending confirmation on hardware;
 - external or partial control retains understood sensors and receives an
   on/off switch only when the vendor reports an applicable `mode`;
 - read/shared access receives state but no controls;
@@ -153,8 +150,8 @@ Unknown behavior is kept read-only or unavailable rather than approximated.
 Recommended for most users.
 
 1. Open HACS in Home Assistant.
-2. Add this repository as a custom repository of type `Integration`.
-3. Install `AprilAire Cloud`.
+2. Search for `AprilAire Cloud`.
+3. Download it.
 4. Restart Home Assistant.
 5. Go to `Settings > Devices & services`.
 6. Click `Add Integration`.
@@ -299,6 +296,10 @@ beta infers a sanitized rejection from a clean mismatch that changes no
 unrelated setting, and removes the optimistic value even when PATCH returned
 HTTP 200. Other mismatches remain inconclusive and use bounded reconciliation.
 
+A command that fails for any reason, including a sign-in that cannot be
+renewed while the network is down, removes its optimistic value at once, so
+entities return to the last state AprilAire reported.
+
 ### Authentication
 
 - Credentials are stored in the Home Assistant config entry, not in YAML.
@@ -310,6 +311,11 @@ HTTP 200. Other mismatches remain inconclusive and use bounded reconciliation.
 - `401 Unauthorized` responses trigger automatic token recovery.
 - Only definite credential/account failures start Home Assistant reauth;
   network, service, throttling, and unknown protocol failures remain retryable.
+- Once AprilAire rejects the stored password, the integration stops signing in
+  with it. The WebSocket connection stops reconnecting, polling and commands
+  fail without contacting the sign-in service, and nothing is retried until
+  reauthentication supplies new credentials. Repeated logins with a rejected
+  password could lock the account.
 
 ### Availability
 
@@ -364,9 +370,3 @@ Contributions are welcome, especially:
 Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 If you have a model that is not yet confirmed, please open a compatibility report even if it only partially works. That will help map out what AprilAire is exposing across the product line.
-
-## HACS Default Status
-
-This repository is installable today as a HACS custom repository.
-
-I do plan to submit it to the HACS default listings, but not immediately. The current goal is to get a first round of real-world testing and feedback first, especially from owners of AprilAire dehumidifier models other than the E100W.
