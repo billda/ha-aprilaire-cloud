@@ -27,7 +27,7 @@ device, location, room, sensor, firmware, and hardware values were replaced.
 | --- | --- | --- | --- |
 | Maintainer capture and device tests | Healthy Air Android 2.23.58 | E100W / firmware replaced | Hierarchy and initial push shapes; standalone dehumidifier status; on/off, `%RH` target, and high-humidity alert writes |
 | [Issue 3](https://github.com/billda/ha-aprilaire-cloud/issues/3) | Unknown | E100W external-control configuration / unknown firmware | External-control devices retain useful telemetry and may expose the app's explicit on/off setting, but a humidity target is not applicable |
-| [Discussion 22](https://github.com/billda/ha-aprilaire-cloud/discussions/22) | Integration 0.4.1; Home Assistant 2026.11.0; Healthy Air app unknown | E130W controlling from a wireless sensor (reported as a Z10ODT) / unknown firmware | Reporter description only, no capture or diagnostics: with the wireless sensor selected as the control source, the official app still changes the `%RH` target and the dehumidifier display follows it. The setup `controlType` value for this mode is not yet known |
+| [Discussion 22](https://github.com/billda/ha-aprilaire-cloud/discussions/22) | Integration 0.4.1, then 0.4.2 for diagnostics; Home Assistant 2026.11.0; Healthy Air app unknown | E130W controlling from a Z10ODT wireless sensor / firmware 1.2.6 | With the wireless sensor selected as the control source, the official app still changes the `%RH` target and the dehumidifier follows it (reporter description). The reporter read the setup control type `wireless` and scale `%RH` from this integration's 0.4.2 diagnostics. No capture; the target write through this integration is not yet tested in this mode |
 | [PR 5](https://github.com/billda/ha-aprilaire-cloud/pull/5), inspected as evidence only | Unknown | 8920W / unknown firmware | `tempSensors`, `humSensors`, separate heating/cooling/fan state, zone settings, observed mode/fan/hold values |
 | [PR 6](https://github.com/billda/ha-aprilaire-cloud/pull/6), inspected as evidence only | Unknown | 8920W / unknown firmware | `DeviceEvent` offline and rescinded messages |
 | [PR 7](https://github.com/billda/ha-aprilaire-cloud/pull/7), inspected as evidence only | Unknown | 8920W with attached humidifier / unknown firmware | Global attached-humidifier settings/status, power/target writes, and water-panel service state |
@@ -138,7 +138,7 @@ observed settings key for that device. Missing or unknown access is read-only.
 | External/remote dehumidifier telemetry | `live_confirmed` community report for external control | Read sensors whose fields are present |
 | External/remote dehumidifier on/off | `live_confirmed` community report for external control | Exposed as an on/off switch only when `mode` is explicitly reported |
 | External/remote humidity/dew-point target | `unknown` / inapplicable | Disabled |
-| Wireless-sensor `%RH` target | `unknown`; discussion 22 is a description only, with no capture or diagnostics | Disabled. Diagnostics name the control type and scale from 0.4.2, so one download from an affected device shows the value to support |
+| Wireless-sensor `%RH` target | Control type `wireless` and `%RH` scale reporter-read from diagnostics (discussion 22); the write is `inferred` from the E100W contract and the reporter's description of the app, and untested through this integration | Under test in the 0.4.3 beta: enabled only when setup reports the exact control type `wireless`, a `%RH` scale, and `humiditySetpoint`, using the E100W payload and 40–80% range. The capability reports `inferred` evidence. The high-humidity alert limit stays internal-only. To be confirmed by the reporter before a stable release |
 | 8920W temperature/humidity and HVAC action | `live_confirmed` issue 8 and reporter branch | Exact `8920W`/`8920W_GS` contracts use native-Celsius values; read from observed sensor arrays and separate heat/cool/fan fields, including `stage1` |
 | 8920W mode, fan, and hold | `live_confirmed` community report and reporter branch | Enabled only for exact `8920W`/`8920W_GS` identifiers and the observed key style/value set; captured `circ` is normalized to Home Assistant's `circulate` |
 | 8920W heat/cool setpoints | PATCH keys/unit/pair/precision `captured` plus reporter `fork_code`; app limits/deadband/hold behavior `live_confirmed` | Enabled only for exact `8920W`/`8920W_GS`, `manage` access, exactly one reported zone, explicit Fahrenheit display preference, native-Celsius values, exact numeric `heat`/`cool` keys, and Home Assistant configured for Fahrenheit. Requests snap to whole °F, enforce separate reported limits, and send both values atomically. A single changed target that would break the 3°F gap moves the unchanged companion to exactly 3°F away; a request that changes both targets into the gap, or would move the companion out of range, is rejected. Other contracts stay read-only |
@@ -226,11 +226,12 @@ Celsius `scale` keeps an 8920W read-only, and a setup unit always wins over
 - The current account `/login` request contract and purpose are unknown.
 - External/remote/dew-point control behavior beyond the reported sensor and
   explicit mode fields is unknown.
-- The `controlType` value the cloud reports when a dehumidifier controls from
-  a wireless sensor is unknown, and so is whether the E100W target write
-  applies in that mode (discussion 22). The target stays disabled there.
-  Diagnostics show the control type and scale values from 0.4.2, so a
-  download from such a device settles the first question.
+- A dehumidifier that controls from a wireless sensor reports the control
+  type `wireless` (discussion 22). Whether the E100W target write applies in
+  that mode is untested through this integration, so the target is enabled
+  there in the 0.4.3 beta only, as `inferred` evidence, for the reporter to
+  test. The alert limit, the 40–80% range, and other models in that mode
+  are unknown.
 - Other thermostat and IAQ model families need independent captures; shared
   mobile-app code is not sufficient evidence.
 

@@ -208,6 +208,37 @@ def test_external_control_exposes_sensors_and_on_off_without_target() -> None:
         profile.encode_command(record, SetDehumidifierTarget(humidity=55))
 
 
+def test_wireless_control_offers_the_target_as_inferred_evidence() -> None:
+    """Discussion 22: wireless-sensor control keeps the `%RH` target writable."""
+    record = _record(
+        build_hierarchy(),
+        DEVICE_ID,
+        build_initial_messages(control_type="wireless"),
+    )
+    profile = get_profile(record.profile_key)
+    assert profile is not None
+    capabilities = profile.capabilities(record)
+
+    assert capabilities.entities.humidifier_keys == ("dehumidifier",)
+    assert capabilities.entities.switch_keys == ()
+    target = capabilities.commands[CommandType.DEHUMIDIFIER_TARGET]
+    assert target.writable is True
+    assert target.evidence is EvidenceLevel.INFERRED
+    assert (target.minimum, target.maximum) == (40, 80)
+    assert profile.encode_command(
+        record, SetDehumidifierTarget(humidity=45)
+    ).payload == {"dehumidifier": {"humiditySetpoint": 45}}
+    with pytest.raises(CommandValidationError):
+        profile.encode_command(record, SetDehumidifierTarget(humidity=39))
+
+    # Only the requested target is opened on the unconfirmed control type.
+    assert capabilities.entities.number_keys == ()
+    alert = capabilities.commands[CommandType.DEHUMIDIFIER_HIGH_HUMIDITY_ALERT]
+    assert alert.writable is False
+    with pytest.raises(CommandNotSupportedError):
+        profile.encode_command(record, SetHighHumidityAlert(humidity=70))
+
+
 def test_internal_control_target_stays_live_confirmed() -> None:
     """The confirmed internal contract keeps its evidence level and alert limit."""
     record = _dehumidifier()
@@ -223,14 +254,10 @@ def test_internal_control_target_stays_live_confirmed() -> None:
 
 @pytest.mark.parametrize(
     "control_type",
-    ["wireless", "remote", "Internal", "internal ", "", None, 7, ["internal"]],
+    ["remote", "Wireless", "wireless ", "", None, 7, ["wireless"], {"wireless": 1}],
 )
 def test_other_control_types_do_not_offer_the_target(control_type) -> None:
-    """Only the confirmed internal control type enables the target.
-
-    Wireless-sensor control (discussion 22) stays read-only until a report
-    shows the value the cloud uses for it and that the write applies.
-    """
+    """Only the exact confirmed or under-test control types enable the target."""
     messages = build_initial_messages()
     setup = next(m for m in messages if m["_type"] == "DeviceSetup")
     setup["dehumidifier"]["controlType"] = control_type
@@ -244,6 +271,44 @@ def test_other_control_types_do_not_offer_the_target(control_type) -> None:
     target = capabilities.commands[CommandType.DEHUMIDIFIER_TARGET]
     assert target.writable is False
     assert target.unavailable_reason == "humidity_target_not_applicable"
+
+
+@pytest.mark.parametrize(
+    ("scale", "extra_settings"),
+    [("dewPoint", {}), ("%RH", {"drynessSetpoint": 4})],
+)
+def test_wireless_control_without_a_percent_target_stays_read_only(
+    scale, extra_settings
+) -> None:
+    """A wireless control type alone never enables a non-`%RH` target."""
+    messages = build_initial_messages(control_type="wireless")
+    setup = next(m for m in messages if m["_type"] == "DeviceSetup")
+    setup["dehumidifier"]["scale"] = scale
+    settings = next(m for m in messages if m["_type"] == "DeviceSettings")
+    settings["dehumidifier"].update(extra_settings)
+    record = _record(build_hierarchy(), DEVICE_ID, messages)
+    profile = get_profile(record.profile_key)
+    assert profile is not None
+
+    assert profile.capabilities(record).entities.humidifier_keys == ()
+    with pytest.raises(CommandNotSupportedError):
+        profile.encode_command(record, SetDehumidifierTarget(humidity=55))
+
+
+def test_wireless_control_without_manage_access_is_read_only() -> None:
+    """Shared access never gets the target, whatever the control type."""
+    record = _record(
+        build_hierarchy(),
+        DEVICE_ID,
+        build_initial_messages(control_type="wireless"),
+    )
+    record = replace(record, hierarchy=replace(record.hierarchy, access="read"))
+    profile = get_profile(record.profile_key)
+    assert profile is not None
+
+    assert profile.capabilities(record).entities.humidifier_keys == ()
+    with pytest.raises(CommandAccessError):
+        profile.encode_command(record, SetDehumidifierTarget(humidity=55))
 
 
 def test_dehumidifier_control_diagnostics_report_enums_and_presence_only() -> None:
@@ -907,3 +972,74 @@ def test_zone_scale_cannot_override_or_invent_fahrenheit(
     ]
     assert capability.writable is False
     assert capability.unavailable_reason == "temperature_patch_contract_unconfirmed"
+
+
+async def test_wireless_control_target_write_reaches_the_cloud(
+    hass, enable_custom_integrations, monkeypatch
+) -> None:
+    """End to end: the entity under wireless control sends the E100W target payload."""
+    import asyncio
+
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.aprilaire_cloud.const import DOMAIN
+    from custom_components.aprilaire_cloud.coordinator import (
+        AprilaireCloudDataUpdateCoordinator,
+    )
+    from custom_components.aprilaire_cloud.humidifier import AprilaireCloudHumidifierEntity
+    from custom_components.aprilaire_cloud.models import SocketState
+
+    from .common import (
+        LOCATION_ID,
+        PASSWORD,
+        USERNAME,
+        FakeClient,
+        FakeWebSocket,
+        bootstrap_coordinator,
+        build_device_settings,
+        build_user,
+    )
+
+    class WirelessWebSocket(FakeWebSocket):
+        async def async_wait_for_initial_sync(self, wait_timeout: float) -> bool:
+            await self._message_callback(
+                self._location_id, build_initial_messages(control_type="wireless")
+            )
+            await self._state_callback(
+                SocketState(
+                    location_id=self._location_id, connected=True, initial_sync_complete=True
+                )
+            )
+            return True
+
+    client = FakeClient()
+    monkeypatch.setattr(
+        "custom_components.aprilaire_cloud.coordinator.AprilaireLocationWebSocket",
+        WirelessWebSocket,
+    )
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title=USERNAME,
+        unique_id=build_user()["userId"],
+        data={"username": USERNAME, "password": PASSWORD},
+    )
+    entry.add_to_hass(hass)
+    coordinator = AprilaireCloudDataUpdateCoordinator(hass, config_entry=entry, client=client)
+    await bootstrap_coordinator(coordinator)
+
+    record = coordinator.data.devices[DEVICE_ID]
+    profile = get_profile(record.profile_key)
+    assert profile is not None
+    assert profile.capabilities(record).entities.humidifier_keys == ("dehumidifier",)
+    entity = AprilaireCloudHumidifierEntity(coordinator, DEVICE_ID)
+    assert (entity.min_humidity, entity.max_humidity) == (40, 80)
+
+    write = asyncio.create_task(entity.async_set_humidity(45))
+    await asyncio.wait_for(client.patch_started.wait(), timeout=1)
+    settings = build_device_settings(humidity=45)
+    settings["asOf"] = "2026-03-24T00:10:00.000Z"
+    await coordinator.async_process_messages(LOCATION_ID, [settings])
+    await asyncio.wait_for(write, timeout=1)
+
+    assert client.patched_payloads == [{"dehumidifier": {"humiditySetpoint": 45}}]
+    assert entity.target_humidity == 45
