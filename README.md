@@ -125,6 +125,10 @@ the humidifier's own reading when reported, or the sole thermostat zone's
 reading when there is exactly one zone. Action and water-panel state remain
 unknown when not reported.
 
+A whole-home dehumidifier attached to an exact `8920W` or `8920W_GS` receives
+one thermostat-global entity with power and target control, limited to the
+target range the thermostat itself reports.
+
 Live validation has been performed against a real AprilAire cloud account and a real AprilAire E100W. If your device authenticates successfully but does not show up in Home Assistant, the most likely reason is that it exposes an unsupported capability profile rather than a bad login.
 
 See [AprilAire Cloud protocol evidence](docs/protocol-evidence.md) for the
@@ -212,7 +216,7 @@ The exact set of entities depends on what each device reports.
 | Entity type | Purpose |
 | --- | --- |
 | `climate` | Thermostat zone control |
-| `humidifier` | Full dehumidifier control or an explicitly installed attached humidifier |
+| `humidifier` | Full dehumidifier control, an explicitly installed attached humidifier, or an attached dehumidifier on an 8920W |
 | `switch` | Honest on/off-only control for a partial-control dehumidifier |
 | `sensor` | Humidity, temperature, filter life, and diagnostics |
 | `binary_sensor` | Alerts and running-state diagnostics |
@@ -245,7 +249,7 @@ Depending on device payloads, the integration may expose:
 - extra temperature sensors
 - writable high humidity alert limit
 
-### Thermostat And Attached-Humidifier Controls
+### Thermostat And Attached-Equipment Controls
 
 Each supported thermostat creates one `climate` entity per reported zone.
 
@@ -268,8 +272,14 @@ applicable deadband, the other target is moved to keep it (3°F on the
 whole-Fahrenheit grid, 1.5°C on the 0.5°C grid). Schedule editing and
 emergency-heat writes remain disabled. An
 explicitly installed attached humidifier can expose power and humidity-target
-controls plus reported water-panel service state. Other attached IAQ equipment
-is read-only.
+controls plus reported water-panel service state.
+
+A whole-home dehumidifier attached to an 8920W or 8920W_GS gets one
+thermostat-global entity with power and humidity-target control. It is offered
+only when the thermostat reports an on/off mode, a setpoint, and its own
+target limits, and targets are kept within those reported limits. This
+contract was captured from the official app and tested on an 8920W_GS
+(issue 23). Other attached IAQ equipment is read-only.
 
 ## Update Model
 

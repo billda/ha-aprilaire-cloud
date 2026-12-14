@@ -686,11 +686,14 @@ class ThermostatProfile:
         native_units = {
             zone.temperature_unit for zone in zones.values() if zone.temperature_unit is not None
         }
+        iaq = self._normalize_iaq(record)
         return NormalizedThermostatState(
             zones=zones,
-            iaq=self._normalize_iaq(record),
+            iaq=iaq,
             attached_humidifier=self._normalize_attached_humidifier(record, zones),
-            attached_dehumidifier=self._normalize_attached_dehumidifier(record, zones),
+            attached_dehumidifier=self._normalize_attached_dehumidifier(
+                record, zones, iaq.get("dehumidifier")
+            ),
             temperature_unit=(native_units.pop() if len(native_units) == 1 else None),
         )
 
@@ -937,13 +940,21 @@ class ThermostatProfile:
         record: DeviceRecord,
         normalized: NormalizedThermostatState,
     ) -> bool:
-        """Return whether the attached dehumidifier entity should exist."""
+        """Return whether the attached dehumidifier entity should exist.
+
+        The entity is offered only for the whole captured contract: an exact
+        8920W model, an on/off mode, a reported target, and reported target
+        limits. Without the limits no target write is allowed, and an entity
+        showing a target it cannot change would mislead.
+        """
         state = normalized.attached_dehumidifier
         return (
             state is not None
             and _thermostat_model(record) in _CONFIRMED_8920W_MODELS
             and state.mode in {"on", "off"}
             and state.target_humidity is not None
+            and state.min_target is not None
+            and state.max_target is not None
         )
 
     def _attached_dehumidifier_capability(
@@ -1431,8 +1442,14 @@ class ThermostatProfile:
         self,
         record: DeviceRecord,
         zones: dict[str, NormalizedThermostatZoneState],
+        iaq: NormalizedThermostatIAQState | None,
     ) -> NormalizedAttachedDehumidifierState | None:
-        """Normalize the global attached dehumidifier without assigning a zone."""
+        """Normalize the global attached dehumidifier without assigning a zone.
+
+        Equipment status and service values come from the same normalized IAQ
+        state as the dehumidifier status sensors, so the entity and those
+        sensors cannot disagree.
+        """
         status_key, _, payload_keys = THERMOSTAT_IAQ_EQUIPMENT["dehumidifier"]
         if _explicit_equipment_installation(record, payload_keys, status_key) is not True:
             return None
@@ -1444,8 +1461,6 @@ class ThermostatProfile:
         limits = limits if isinstance(limits, dict) else {}
         status = record.status_payloads.get(status_key)
         status = status if isinstance(status, dict) else {}
-        service = status.get("service")
-        service = service if isinstance(service, dict) else {}
         current_humidity = select_sensor_reading(status.get("humSensors"))
         if current_humidity is None and len(zones) == 1:
             current_humidity = next(iter(zones.values())).current_humidity
@@ -1466,13 +1481,11 @@ class ThermostatProfile:
             ),
             current_humidity=current_humidity,
             target_humidity=coerce_int(settings.get("humiditySetpoint")),
-            equipment_status=_normalized_status(
-                first_present(status, "equipmentStatus")
-            ),
+            equipment_status=None if iaq is None else iaq.status,
             min_target=min_target,
             max_target=max_target,
-            service_remaining=coerce_int(service.get("remaining")),
-            needs_service=coerce_bool(service.get("needsService")),
+            service_remaining=None if iaq is None else iaq.service_remaining,
+            needs_service=None if iaq is None else iaq.needs_service,
         )
 
     @staticmethod
