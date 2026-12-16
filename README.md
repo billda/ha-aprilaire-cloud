@@ -282,7 +282,10 @@ thermostat-global entity with power and humidity-target control. It is offered
 only when the thermostat reports an on/off mode, a setpoint, and its own
 target limits, and targets are kept within those reported limits. This
 contract was captured from the official app and tested on an 8920W_GS
-(issue 23). Other attached IAQ equipment is read-only.
+(issue 23). On that thermostat, turning the dehumidifier off clears its
+target, and turning it back on starts from the minimum target, so set the
+target again after turning it on. No target is sent while it is off. Other
+attached IAQ equipment is read-only.
 
 ## Update Model
 

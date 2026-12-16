@@ -206,6 +206,7 @@ class NormalizedAttachedDehumidifierState:
     mode: str | None = None
     current_humidity: float | None = None
     target_humidity: int | None = None
+    target_reported: bool = False
     equipment_status: str | None = None
     min_target: int | None = None
     max_target: int | None = None
@@ -265,7 +266,11 @@ def _iaq_dynamic_sensor_keys(
         payload = record.status_payloads.get(status_key, {})
         if "equipmentStatus" in payload:
             keys.append(f"iaq_{kind}_status")
-        if "filterService" in payload or "serviceRemaining" in payload:
+        if (
+            "filterService" in payload
+            or "serviceRemaining" in payload
+            or isinstance(payload.get("service"), dict)
+        ):
             keys.append(f"iaq_{kind}_service_remaining")
     return keys
 
@@ -952,7 +957,7 @@ class ThermostatProfile:
             state is not None
             and _thermostat_model(record) in _CONFIRMED_8920W_MODELS
             and state.mode in {"on", "off"}
-            and state.target_humidity is not None
+            and state.target_reported
             and state.min_target is not None
             and state.max_target is not None
         )
@@ -1030,6 +1035,17 @@ class ThermostatProfile:
             self._validate_numeric(command.humidity, capability)
             if int(command.humidity) != command.humidity:
                 raise CommandValidationError("humidity target must be a whole percent")
+            dehumidifier_settings = record.effective_device_settings.get("dehumidifier")
+            if (
+                not isinstance(dehumidifier_settings, dict)
+                or dehumidifier_settings.get("mode") != "on"
+            ):
+                # The thermostat holds no target while off and starts from its
+                # minimum when turned on (issue 23). A target write in that
+                # state is untested, so none is sent.
+                raise CommandValidationError(
+                    "the dehumidifier is off; turn it on before setting a target"
+                )
             encoded_command = SetAttachedDehumidifierTarget(humidity=int(command.humidity))
             payload = {"dehumidifier": {"humiditySetpoint": int(command.humidity)}}
         elif isinstance(command, SetAttachedHumidifierPower):
@@ -1380,15 +1396,19 @@ class ThermostatProfile:
             payload = record.status_payloads.get(status_key)
             if not isinstance(payload, dict):
                 continue
+            # `service` is what an 8920W_GS reports for its dehumidifier and
+            # air cleaner (issue 23).
             service = first_nested(
                 payload,
                 ("filterService", "remaining"),
                 ("waterPanelService", "remaining"),
+                ("service", "remaining"),
             )
             needs_service = first_nested(
                 payload,
                 ("filterService", "needsService"),
                 ("waterPanelService", "needsService"),
+                ("service", "needsService"),
             )
             normalized[kind] = NormalizedThermostatIAQState(
                 kind=kind,
@@ -1472,6 +1492,17 @@ class ThermostatProfile:
             or not 0 < min_target < max_target <= 100
         ):
             min_target = max_target = None
+        # While the mode is off the cloud reports a setpoint of 0 (issue 23).
+        # A value outside the reported limits is not a target, so it is not
+        # shown as one.
+        target = coerce_int(settings.get("humiditySetpoint"))
+        if (
+            target is not None
+            and min_target is not None
+            and max_target is not None
+            and not min_target <= target <= max_target
+        ):
+            target = None
         return NormalizedAttachedDehumidifierState(
             installed=True,
             mode=(
@@ -1480,7 +1511,8 @@ class ThermostatProfile:
                 else None
             ),
             current_humidity=current_humidity,
-            target_humidity=coerce_int(settings.get("humiditySetpoint")),
+            target_humidity=target,
+            target_reported=coerce_int(settings.get("humiditySetpoint")) is not None,
             equipment_status=None if iaq is None else iaq.status,
             min_target=min_target,
             max_target=max_target,

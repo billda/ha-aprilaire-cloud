@@ -67,6 +67,7 @@ def _messages(
     installed: bool = True,
     equipment_status: str | None = "idle",
     humidifier: bool = False,
+    service_object: dict[str, Any] | None = None,
 ) -> list[dict]:
     """Return a single-zone thermostat batch with an attached dehumidifier."""
     setup = build_thermostat_setup(
@@ -102,9 +103,12 @@ def _messages(
         build_thermostat_status(zone="PZ1"),
     ]
     if installed and equipment_status is not None:
-        messages.append(
-            build_iaq_status(message_type="DehumidifierStatus", status=equipment_status)
-        )
+        status = build_iaq_status(message_type="DehumidifierStatus", status=equipment_status)
+        if service_object is not None:
+            # The shape an 8920W_GS reports (issue 23): `service`, no `filterService`.
+            del status["filterService"]
+            status["service"] = service_object
+        messages.append(status)
     return messages
 
 
@@ -348,6 +352,73 @@ def test_status_and_service_match_the_dehumidifier_status_sensors() -> None:
     assert state.needs_service is iaq.needs_service is False
 
 
+def test_service_object_reported_by_the_8920w_gs_is_read() -> None:
+    """Issue 23: the unit reports `service`, and both entity and sensor use it."""
+    record = _record(service_object={"needsService": True, "remaining": 12})
+    profile = _profile(record)
+    normalized = profile.normalize(record)
+    state = normalized.attached_dehumidifier
+
+    assert state is not None
+    assert (state.service_remaining, state.needs_service) == (12, True)
+    assert normalized.iaq["dehumidifier"].service_remaining == 12
+    assert "iaq_dehumidifier_service_remaining" in (
+        profile.capabilities(record).entities.dynamic_sensor_keys
+    )
+
+
+def test_malformed_service_object_is_ignored() -> None:
+    """A `service` value that is not an object creates nothing."""
+    record = _record(service_object="soon")  # type: ignore[arg-type]
+    profile = _profile(record)
+    state = profile.normalize(record).attached_dehumidifier
+
+    assert state is not None
+    assert (state.service_remaining, state.needs_service) == (None, None)
+    assert "iaq_dehumidifier_service_remaining" not in (
+        profile.capabilities(record).entities.dynamic_sensor_keys
+    )
+
+
+def test_off_state_keeps_the_entity_and_shows_no_target() -> None:
+    """Issue 23: while off the cloud reports a setpoint of 0, which is not a target."""
+    record = _record(mode="off", target=0, equipment_status="off")
+    profile = _profile(record)
+    state = profile.normalize(record).attached_dehumidifier
+    capabilities = profile.capabilities(record)
+
+    assert state is not None
+    assert state.mode == "off"
+    assert state.target_reported is True
+    assert state.target_humidity is None
+    assert capabilities.entities.humidifier_keys == ("attached_dehumidifier",)
+    target = capabilities.commands[CommandType.ATTACHED_DEHUMIDIFIER_TARGET]
+    assert (target.minimum, target.maximum) == (40, 90)
+    # Power is still offered, so the dehumidifier can be turned back on.
+    assert profile.encode_command(
+        record, SetAttachedDehumidifierPower(enabled=True)
+    ).payload == {"dehumidifier": {"mode": "on"}}
+
+
+def test_target_is_not_sent_while_the_dehumidifier_is_off() -> None:
+    """A target write in the off state is untested, so it is refused locally."""
+    record = _record(mode="off", target=0)
+
+    with pytest.raises(CommandValidationError, match="turn it on before setting a target"):
+        _profile(record).encode_command(record, SetAttachedDehumidifierTarget(humidity=50))
+
+
+@pytest.mark.parametrize("target", [0, 39, 91, 150])
+def test_reported_setpoint_outside_the_limits_is_not_shown_as_a_target(target) -> None:
+    """Only a value inside the reported limits is presented as the target."""
+    record = _record(target=target)
+    state = _profile(record).normalize(record).attached_dehumidifier
+
+    assert state is not None
+    assert state.target_humidity is None
+    assert state.target_reported is True
+
+
 def test_without_a_status_payload_nothing_is_invented() -> None:
     """Settings alone give mode and target; status and service stay unknown."""
     record = _record(equipment_status=None)
@@ -433,6 +504,7 @@ async def test_entity_reports_the_dehumidifier_state(
             ("dehumidifying", HumidifierAction.DRYING),
             ("active", HumidifierAction.DRYING),
             ("inactive", HumidifierAction.IDLE),
+            ("eq-wait", HumidifierAction.IDLE),
             ("something-new", None),
         ),
         start=20,
@@ -442,9 +514,38 @@ async def test_entity_reports_the_dehumidifier_state(
         await coordinator.async_process_messages(LOCATION_ID, [message])
         assert entity.action is action, status
 
-    await _report(coordinator, 40, mode="off")
+    # Off as the 8920W_GS reports it: mode off and a setpoint of 0.
+    await _report(coordinator, 40, mode="off", humiditySetpoint=0)
     assert entity.is_on is False
     assert entity.action is HumidifierAction.OFF
+    assert entity.target_humidity is None
+    assert (entity.min_humidity, entity.max_humidity) == (40, 90)
+
+
+async def test_entity_refuses_a_target_while_off_and_recovers_when_turned_on(
+    hass, enable_custom_integrations, monkeypatch
+) -> None:
+    """Off, a target is refused with no request; on, the thermostat's value is shown."""
+    coordinator, client = await _coordinator(hass, monkeypatch)
+    entity = AprilaireAttachedDehumidifierEntity(coordinator, THERMOSTAT_DEVICE_ID)
+    await _report(coordinator, 10, mode="off", humiditySetpoint=0)
+
+    with pytest.raises(HomeAssistantError) as raised:
+        await entity.async_set_humidity(50)
+
+    assert raised.value.translation_key == "request_refused"
+    assert "turn it on" in raised.value.translation_placeholders["reason"]
+    assert client.patched_payloads == []
+
+    turn_on = asyncio.create_task(entity.async_turn_on())
+    await asyncio.wait_for(client.patch_started.wait(), timeout=1)
+    # The tested thermostat comes back on at its minimum, not the earlier target.
+    await _report(coordinator, 11, mode="on", humiditySetpoint=40)
+    await asyncio.wait_for(turn_on, timeout=1)
+
+    assert client.patched_payloads == [{"dehumidifier": {"mode": "on"}}]
+    assert entity.is_on is True
+    assert entity.target_humidity == 40
 
 
 async def test_entity_writes_reach_the_cloud_as_the_captured_requests(

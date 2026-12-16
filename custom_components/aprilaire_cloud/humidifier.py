@@ -324,7 +324,10 @@ class AprilaireAttachedDehumidifierEntity(AprilaireCloudEntity, HumidifierEntity
             return HumidifierAction.OFF
         if state.equipment_status in {"active", "dehumidifying"}:
             return HumidifierAction.DRYING
-        if state.equipment_status in {"idle", "inactive"}:
+        # `active` and `inactive` are the values an 8920W_GS reports (issue
+        # 23). `eq-wait` was seen there for short periods and is read as
+        # waiting for equipment, so not drying.
+        if state.equipment_status in {"idle", "inactive", "eq-wait"}:
             return HumidifierAction.IDLE
         return None
 
