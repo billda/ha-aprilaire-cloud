@@ -283,9 +283,29 @@ only when the thermostat reports an on/off mode, a setpoint, and its own
 target limits, and targets are kept within those reported limits. This
 contract was captured from the official app and tested on an 8920W_GS
 (issue 23). On that thermostat, turning the dehumidifier off clears its
-target, and turning it back on starts from the minimum target, so set the
-target again after turning it on. No target is sent while it is off. Other
-attached IAQ equipment is read-only.
+target, and turning it back on starts from the minimum target. The official
+app behaves the same way, so set the target again after turning it on. No
+target is sent while it is off. Other attached IAQ equipment is read-only.
+
+An automation can restore a preferred target whenever the dehumidifier is
+turned on. This is an example; replace the entity ID and the target with your
+own:
+
+```yaml
+automation:
+  - alias: Restore the dehumidifier target after turning it on
+    triggers:
+      - trigger: state
+        entity_id: humidifier.thermostat_attached_dehumidifier
+        from: "off"
+        to: "on"
+    actions:
+      - action: humidifier.set_humidity
+        target:
+          entity_id: humidifier.thermostat_attached_dehumidifier
+        data:
+          humidity: 50
+```
 
 ## Update Model
 
