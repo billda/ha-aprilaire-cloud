@@ -883,6 +883,31 @@ async def test_thermostat_emergency_heat_is_read_as_heat_with_raw_attribute(
     assert entity.extra_state_attributes["raw_hvac_mode"] == "emergency-heat"
 
 
+@pytest.mark.parametrize("raw_mode", ["eheat", "EHeat"])
+async def test_thermostat_eheat_shorthand_is_read_as_emergency_heat(
+    hass,
+    enable_custom_integrations,
+    monkeypatch,
+    raw_mode: str,
+) -> None:
+    """The 8920W_GS eheat shorthand should read as heat, not unknown (issue 24)."""
+    coordinator = await _bootstrap_thermostat_coordinator(hass, monkeypatch)
+    device_id = coordinator.data.supported_device_ids[0]
+    device = coordinator.data.devices[device_id]
+    settings = build_thermostat_settings()
+    settings["thermostatPZ1"]["mode"] = raw_mode
+    coordinator._devices[device_id] = replace(device, device_settings=settings)
+    coordinator.async_set_updated_data(coordinator._build_snapshot())
+
+    entity = AprilaireThermostatClimateEntity(coordinator, device_id, "thermostat_pz1")
+
+    assert entity.hvac_mode is HVACMode.HEAT
+    assert entity.target_temperature == entity._zone.heat_setpoint
+    assert entity.extra_state_attributes["raw_hvac_mode"] == "emergency-heat"
+    assert HVACMode.HEAT in entity.hvac_modes
+    assert len(entity.hvac_modes) == len(set(entity.hvac_modes))
+
+
 async def test_thermostat_iaq_sensors_appear_only_when_status_data_exists(
     hass,
     enable_custom_integrations,

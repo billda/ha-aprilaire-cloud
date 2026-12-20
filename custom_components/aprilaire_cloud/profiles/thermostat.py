@@ -391,6 +391,12 @@ def _normalize_enum(value: Any, numeric: dict[int, str]) -> str | None:
     return normalize_string(value)
 
 
+def _normalize_mode(value: Any) -> str | None:
+    """Normalize the 8920W_GS emergency-heat shorthand (issue 24)."""
+    normalized = _normalize_enum(value, _MODE_BY_ID)
+    return "emergency-heat" if normalized == "eheat" else normalized
+
+
 def _normalize_fan(value: Any) -> str | None:
     """Normalize the live-confirmed 8920W circulation shorthand."""
     normalized = _normalize_enum(value, _FAN_BY_ID)
@@ -724,12 +730,11 @@ class ThermostatProfile:
             ("hvacService", "remaining"),
             ("service", "remaining"),
         )
-        raw_mode = _normalize_enum(
+        raw_mode = _normalize_mode(
             first_value(
                 first_present(settings, "mode", "ModeId"),
                 first_present(status, "mode", "ModeId"),
-            ),
-            _MODE_BY_ID,
+            )
         )
         raw_fan = _normalize_fan(
             first_value(
