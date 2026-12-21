@@ -51,6 +51,9 @@
     "switch": {
       "dehumidifier_power": {
         "name": "Dehumidifier power"
+      },
+      "emergency_heat": {
+        "name": "{zone} emergency heat"
       }
     },
     "climate": {

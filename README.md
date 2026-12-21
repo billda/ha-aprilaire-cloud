@@ -72,6 +72,8 @@ confirms:
 - HVAC action from separate heating, cooling, and fan state, including staged
   cooling values such as `stage1`;
 - off, heat, cool, and auto mode writes;
+- an emergency heat switch per zone, which writes the vendor `eheat` mode and
+  returns to heat when turned off (issue 24);
 - `auto`, `on`, and `circulate` fan writes;
 - `none`, `temporary`, `permanent`, and `vacation` hold writes;
 - current fan mode and heat/cool setpoints;

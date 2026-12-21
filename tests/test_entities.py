@@ -45,6 +45,7 @@ from custom_components.aprilaire_cloud.profiles import (
     SetThermostatHold,
     SetThermostatMode,
     SetThermostatSetpoints,
+    get_profile,
 )
 from custom_components.aprilaire_cloud.sensor import (
     DEHUMIDIFIER_SENSORS,
@@ -59,6 +60,7 @@ from custom_components.aprilaire_cloud.sensor import (
 )
 from custom_components.aprilaire_cloud.switch import (
     AprilaireDehumidifierPowerSwitch,
+    AprilaireThermostatEmergencyHeatSwitch,
 )
 from custom_components.aprilaire_cloud.vendor import (
     AprilaireCloudRateLimitError,
@@ -906,6 +908,56 @@ async def test_thermostat_eheat_shorthand_is_read_as_emergency_heat(
     assert entity.extra_state_attributes["raw_hvac_mode"] == "emergency-heat"
     assert HVACMode.HEAT in entity.hvac_modes
     assert len(entity.hvac_modes) == len(set(entity.hvac_modes))
+
+
+async def test_thermostat_emergency_heat_switch_toggles_eheat_and_heat(
+    hass,
+    enable_custom_integrations,
+    monkeypatch,
+) -> None:
+    """The 8920W emergency heat switch writes eheat and leaves it for heat (issue 24)."""
+    coordinator = await _bootstrap_thermostat_coordinator(hass, monkeypatch)
+    device_id = coordinator.data.supported_device_ids[0]
+    device = coordinator.data.devices[device_id]
+    profile = get_profile(device.profile_key)
+    assert profile is not None
+    assert "thermostat_pz1_emergency_heat" in profile.entity_descriptions(device).switch_keys
+
+    switch = AprilaireThermostatEmergencyHeatSwitch(
+        coordinator, device_id, "thermostat_pz1_emergency_heat"
+    )
+    climate = AprilaireThermostatClimateEntity(coordinator, device_id, "thermostat_pz1")
+    coordinator.async_execute_command = AsyncMock()  # type: ignore[method-assign]
+
+    assert switch.available is True
+    assert switch.is_on is False
+    assert switch.translation_placeholders == {"zone": "PZ1"}
+    assert len(climate.hvac_modes) == len(set(climate.hvac_modes))
+
+    await switch.async_turn_off()
+    assert coordinator.async_execute_command.await_count == 0
+
+    await switch.async_turn_on()
+
+    settings = build_thermostat_settings()
+    settings["thermostatPZ1"]["mode"] = "eheat"
+    coordinator._devices[device_id] = replace(device, device_settings=settings)
+    coordinator.async_set_updated_data(coordinator._build_snapshot())
+
+    assert switch.is_on is True
+    assert climate.hvac_mode is HVACMode.HEAT
+    await switch.async_turn_off()
+
+    assert coordinator.async_execute_command.await_args_list == [
+        call(device_id, SetThermostatMode(zone="PZ1", mode="emergency-heat")),
+        call(device_id, SetThermostatMode(zone="PZ1", mode="heat")),
+    ]
+
+    missing = AprilaireThermostatEmergencyHeatSwitch(
+        coordinator, device_id, "thermostat_sz4_emergency_heat"
+    )
+    assert missing.available is False
+    assert missing.is_on is None
 
 
 async def test_thermostat_iaq_sensors_appear_only_when_status_data_exists(

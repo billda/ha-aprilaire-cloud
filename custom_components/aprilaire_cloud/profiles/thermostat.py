@@ -69,6 +69,10 @@ _FAN_ID_BY_VALUE = {value: key for key, value in _FAN_BY_ID.items()}
 _HOLD_BY_ID = {0: "none", 1: "temporary", 2: "permanent", 3: "vacation"}
 _HOLD_ID_BY_VALUE = {value: key for key, value in _HOLD_BY_ID.items()}
 _CONFIRMED_8920W_MODES = ("off", "heat", "cool", "auto")
+# Issue 24: on an 8920W_GS (firmware 3.04.6) a string `mode` PATCH of "eheat"
+# switched the wall unit to EM-HEAT and "heat" switched it back, each echoed by
+# the settings. Offered only on that model family's string mode contract.
+_CONFIRMED_8920W_EMERGENCY_HEAT_MODE = "emergency-heat"
 _CONFIRMED_8920W_FANS = ("auto", "on", "circulate")
 _CONFIRMED_8920W_HOLDS = ("none", "temporary", "permanent", "vacation")
 _CONFIRMED_8920W_MODELS = frozenset({"8920W", "8920W_GS"})
@@ -140,7 +144,13 @@ class _EnumSettingCodec:
     string_values: dict[str, str] = field(default_factory=dict)
 
 
-_MODE_CODEC = _EnumSettingCodec("mode", "ModeId", _MODE_ID_BY_VALUE, "thermostat mode")
+_MODE_CODEC = _EnumSettingCodec(
+    "mode",
+    "ModeId",
+    _MODE_ID_BY_VALUE,
+    "thermostat mode",
+    {"emergency-heat": "eheat"},
+)
 _FAN_CODEC = _EnumSettingCodec(
     "fan",
     "FanId",
@@ -389,6 +399,13 @@ def _normalize_enum(value: Any, numeric: dict[int, str]) -> str | None:
     if isinstance(value, int):
         return numeric.get(value)
     return normalize_string(value)
+
+
+def _emergency_heat_writable(record: DeviceRecord, zone: str) -> bool:
+    """Return whether this zone uses the confirmed 8920W string mode contract."""
+    return _thermostat_model(record) in _CONFIRMED_8920W_MODELS and isinstance(
+        _zone_mapping(record, zone)[1].get("mode"), str
+    )
 
 
 def _normalize_mode(value: Any) -> str | None:
@@ -806,6 +823,12 @@ class ThermostatProfile:
         dynamic.extend(attached_sensors)
         entities = ProfileEntitySet(
             climate_keys=tuple(f"thermostat_{zone.lower()}" for zone in zones),
+            switch_keys=tuple(
+                f"thermostat_{zone.lower()}_emergency_heat"
+                for zone in zones
+                if record.hierarchy.access == "manage"
+                and _emergency_heat_writable(record, zone)
+            ),
             humidifier_keys=(
                 (("attached_humidifier",) if attached is not None else ())
                 + (
@@ -882,6 +905,10 @@ class ThermostatProfile:
                 for zone in zones
             )
             allowed = _CONFIRMED_8920W_MODES if available else ()
+            if available and any(
+                _emergency_heat_writable(record, zone) for zone in zones
+            ):
+                allowed += (_CONFIRMED_8920W_EMERGENCY_HEAT_MODE,)
         elif command_type is CommandType.THERMOSTAT_FAN:
             available = model_confirmed and any(
                 any(key in _zone_mapping(record, zone)[1] for key in ("fan", "FanId"))
@@ -1095,6 +1122,10 @@ class ThermostatProfile:
             raise CommandNotSupportedError("unknown thermostat zone")
         _, settings, _ = _zone_mapping(record, command.zone)
         if isinstance(command, SetThermostatMode):
+            if command.mode == _CONFIRMED_8920W_EMERGENCY_HEAT_MODE and not (
+                _emergency_heat_writable(record, command.zone)
+            ):
+                raise CommandNotSupportedError("emergency heat is not confirmed for this zone")
             if command.mode == "auto" and _thermostat_model(record) in _CONFIRMED_6003_MODELS:
                 self._require_auto_ready_pair(settings)
             return self._encode_enum_setting(
