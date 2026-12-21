@@ -221,7 +221,10 @@ class AprilaireAttachedHumidifierEntity(AprilaireCloudEntity, HumidifierEntity):
             return HumidifierAction.OFF
         if state.equipment_status in {"active", "humidifying"}:
             return HumidifierAction.HUMIDIFYING
-        if state.equipment_status in {"idle", "inactive"}:
+        # `eq-wait` is the equipment-wait status reported for the attached
+        # dehumidifier (issue 23). The local AprilAire protocol defines the
+        # same status for humidification, where it also means not running.
+        if state.equipment_status in {"idle", "inactive", "eq-wait"}:
             return HumidifierAction.IDLE
         return None
 
@@ -325,8 +328,9 @@ class AprilaireAttachedDehumidifierEntity(AprilaireCloudEntity, HumidifierEntity
         if state.equipment_status in {"active", "dehumidifying"}:
             return HumidifierAction.DRYING
         # `active` and `inactive` are the values an 8920W_GS reports (issue
-        # 23). `eq-wait` was seen there for short periods and is read as
-        # waiting for equipment, so not drying.
+        # 23). `eq-wait` was seen there for short periods. The local AprilAire
+        # protocol names the matching status "equipment wait", and the
+        # pyaprilaire library maps it to idle, so it is read as not drying.
         if state.equipment_status in {"idle", "inactive", "eq-wait"}:
             return HumidifierAction.IDLE
         return None

@@ -631,3 +631,28 @@ async def test_setup_registers_the_attached_dehumidifier_entity(
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
+
+
+async def test_attached_humidifier_reads_equipment_wait_as_idle(
+    hass, enable_custom_integrations, monkeypatch
+) -> None:
+    """The shared equipment-wait status means not running for the humidifier too."""
+    from custom_components.aprilaire_cloud.humidifier import AprilaireAttachedHumidifierEntity
+
+    coordinator, _client = await _coordinator(hass, monkeypatch)
+    messages = [
+        message
+        for message in _messages(humidifier=True)
+        if message["_type"] in {"DeviceSetup", "DeviceSettings"}
+    ]
+    for message in messages:
+        message["asOf"] = "2026-03-24T00:10:00.000Z"
+    status = build_iaq_status(message_type="HumidifierStatus", status="eq-wait")
+    status["asOf"] = "2026-03-24T00:10:00.000Z"
+    await coordinator.async_process_messages(LOCATION_ID, [*messages, status])
+
+    entity = AprilaireAttachedHumidifierEntity(coordinator, THERMOSTAT_DEVICE_ID)
+
+    assert entity.is_on is True
+    assert entity.extra_state_attributes["equipment_status"] == "eq-wait"
+    assert entity.action is HumidifierAction.IDLE
