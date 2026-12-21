@@ -78,3 +78,73 @@ def test_emergency_heat_is_not_offered_without_the_confirmed_contract(record):
 def test_read_only_access_gets_no_emergency_heat_switch():
     capabilities = ThermostatProfile().capabilities(thermostat(access="view"))
     assert capabilities.entities.switch_keys == ()
+
+
+async def test_emergency_heat_switch_is_registered_disabled(
+    hass, enable_custom_integrations, monkeypatch
+):
+    """The switch exists for every 8920W zone but stays off the dashboard until enabled.
+
+    The cloud does not say whether a system has emergency heat, and an enabled
+    switch can be turned on by an area-wide action.
+    """
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    import custom_components.aprilaire_cloud as integration
+    from custom_components.aprilaire_cloud.const import DOMAIN
+
+    from .common import (
+        PASSWORD,
+        USERNAME,
+        FakeClient,
+        FakeWebSocket,
+        ThermostatFakeWebSocket,
+        build_thermostat_hierarchy,
+        build_thermostat_settings,
+        build_user,
+    )
+
+    client = FakeClient()
+    client._hierarchy = build_thermostat_hierarchy()
+    client.device_settings = build_thermostat_settings()
+    FakeWebSocket.instances.clear()
+    monkeypatch.setattr(
+        integration, "AprilaireCloudApiClient", lambda username, password, session: client
+    )
+    monkeypatch.setattr(
+        "custom_components.aprilaire_cloud.coordinator.AprilaireLocationWebSocket",
+        ThermostatFakeWebSocket,
+    )
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title=USERNAME,
+        unique_id=build_user()["userId"],
+        data={"username": USERNAME, "password": PASSWORD},
+    )
+    entry.add_to_hass(hass)
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    registry = er.async_get(hass)
+    switches = [
+        entity
+        for entity in er.async_entries_for_config_entry(registry, entry.entry_id)
+        if entity.domain == "switch" and entity.unique_id.endswith("_emergency_heat")
+    ]
+    assert switches, "an 8920W zone should register its emergency heat switch"
+    for entity in switches:
+        assert entity.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+        assert hass.states.get(entity.entity_id) is None
+    # The climate entities of the same zones are enabled as before.
+    climates = [
+        entity
+        for entity in er.async_entries_for_config_entry(registry, entry.entry_id)
+        if entity.domain == "climate"
+    ]
+    assert climates
+    assert all(entity.disabled_by is None for entity in climates)
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()

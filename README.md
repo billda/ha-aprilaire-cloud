@@ -73,7 +73,9 @@ confirms:
   cooling values such as `stage1`;
 - off, heat, cool, and auto mode writes;
 - an emergency heat switch per zone, which writes the vendor `eheat` mode and
-  returns to heat when turned off (issue 24);
+  returns to heat when turned off (issue 24). It is created disabled, because
+  the integration cannot tell whether a system has emergency heat; enable it
+  under the thermostat device's entities if yours does;
 - `auto`, `on`, and `circulate` fan writes;
 - `none`, `temporary`, `permanent`, and `vacation` hold writes;
 - current fan mode and heat/cool setpoints;

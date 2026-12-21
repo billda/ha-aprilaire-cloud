@@ -93,11 +93,17 @@ class AprilaireDehumidifierPowerSwitch(AprilaireCloudEntity, SwitchEntity):
 class AprilaireThermostatEmergencyHeatSwitch(AprilaireCloudEntity, SwitchEntity):
     """Emergency heat on/off for one 8920W zone (issue 24).
 
-    On sends the vendor `eheat` mode. Off returns the zone to `heat`, the mode
-    the thermostat leaves emergency heat for on its own screen.
+    On sends the vendor `eheat` mode. Off returns the zone to `heat`, which
+    the tested thermostat accepted from emergency heat.
+
+    The entity is created disabled. The cloud does not report whether a
+    system has emergency heat, the write is untested on a system without it,
+    and an enabled switch can be turned on by an area-wide action, which would
+    start auxiliary heat by accident. Whoever wants the control enables it.
     """
 
     _attr_translation_key = "emergency_heat"
+    _attr_entity_registry_enabled_default = False
 
     def __init__(
         self,
