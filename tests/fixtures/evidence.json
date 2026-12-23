@@ -150,7 +150,7 @@
   "unknown": [
     "post-login registration request and response body contract",
     "safe target or dew-point write semantics for externally controlled dehumidifiers",
-    "humidity target write through this integration for a dehumidifier controlled from a wireless sensor",
+    "high-humidity alert limit write for a dehumidifier controlled from a wireless sensor",
     "thermostat-attached dehumidifier target acceptance outside the reported setPointLimits or while off, and the eq-wait status seen through the entity",
     "emergency heat write on an 8920W system without emergency heat equipment",
     "raw API model and authoritative asOf sequence for the issue 8 setpoint capture",

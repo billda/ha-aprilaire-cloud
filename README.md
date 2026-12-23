@@ -48,9 +48,9 @@ Entities and writes are then selected from fields the device actually reports:
 
 - internal `%RH` control with explicit `mode` and `humiditySetpoint` receives
   the full dehumidifier entity;
-- wireless-sensor `%RH` control is under test in the 0.4.3 beta: a device whose
-  setup reports the control type `wireless` receives the same entity without
-  the alert-limit number, pending confirmation on hardware;
+- wireless-sensor `%RH` control, where setup reports the control type
+  `wireless`, receives the same entity without the alert-limit number. It was
+  tested on two E130W units with Z10ODT sensors;
 - external or partial control retains understood sensors and receives an
   on/off switch only when the vendor reports an applicable `mode`;
 - read/shared access receives state but no controls;

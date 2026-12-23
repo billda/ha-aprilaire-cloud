@@ -208,8 +208,12 @@ def test_external_control_exposes_sensors_and_on_off_without_target() -> None:
         profile.encode_command(record, SetDehumidifierTarget(humidity=55))
 
 
-def test_wireless_control_offers_the_target_as_inferred_evidence() -> None:
-    """Discussion 22: wireless-sensor control keeps the `%RH` target writable."""
+def test_wireless_control_offers_the_live_confirmed_target() -> None:
+    """Discussion 22: wireless-sensor control keeps the `%RH` target writable.
+
+    Reporter-tested on two E130W units, so it carries the same evidence level
+    as internal control.
+    """
     record = _record(
         build_hierarchy(),
         DEVICE_ID,
@@ -223,7 +227,7 @@ def test_wireless_control_offers_the_target_as_inferred_evidence() -> None:
     assert capabilities.entities.switch_keys == ()
     target = capabilities.commands[CommandType.DEHUMIDIFIER_TARGET]
     assert target.writable is True
-    assert target.evidence is EvidenceLevel.INFERRED
+    assert target.evidence is EvidenceLevel.LIVE_CONFIRMED
     assert (target.minimum, target.maximum) == (40, 80)
     assert profile.encode_command(
         record, SetDehumidifierTarget(humidity=45)
@@ -231,7 +235,7 @@ def test_wireless_control_offers_the_target_as_inferred_evidence() -> None:
     with pytest.raises(CommandValidationError):
         profile.encode_command(record, SetDehumidifierTarget(humidity=39))
 
-    # Only the requested target is opened on the unconfirmed control type.
+    # Only the target was tested in this mode; the alert limit was not.
     assert capabilities.entities.number_keys == ()
     alert = capabilities.commands[CommandType.DEHUMIDIFIER_HIGH_HUMIDITY_ALERT]
     assert alert.writable is False
@@ -257,7 +261,7 @@ def test_internal_control_target_stays_live_confirmed() -> None:
     ["remote", "Wireless", "wireless ", "", None, 7, ["wireless"], {"wireless": 1}],
 )
 def test_other_control_types_do_not_offer_the_target(control_type) -> None:
-    """Only the exact confirmed or under-test control types enable the target."""
+    """Only the exact confirmed control types enable the target."""
     messages = build_initial_messages()
     setup = next(m for m in messages if m["_type"] == "DeviceSetup")
     setup["dehumidifier"]["controlType"] = control_type
