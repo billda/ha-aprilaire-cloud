@@ -65,8 +65,10 @@ access, native-Celsius values, and exact `heat`/`cool` keys:
 - exact `6003`/`6003_GS` models, per reported zone, with an explicit display
   preference and Home Assistant configured for that same unit.
 
-The 8476W reuses the 8920W contract; independent real-device verification is
-not recorded in this change. Home Assistant performs display conversion.
+The 8476W shares the 8920W readings and its mode, fan, and setpoint controls,
+tested by an owner on hardware (pull request 27). Its hold, emergency heat,
+and attached-dehumidifier controls are untested and not offered. Home
+Assistant performs display conversion.
 Celsius-display 8920W and 8476W devices, a
 Home Assistant unit system that differs from the thermostat display unit, a
 6003 without an explicit display unit, legacy setpoint aliases, unknown

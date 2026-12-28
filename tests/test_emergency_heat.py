@@ -61,9 +61,10 @@ def test_emergency_heat_write_is_confirmed_by_the_eheat_echo():
         thermostat("6003"),
         thermostat("6003_GS"),
         thermostat("S86WMUPR"),
+        thermostat("8476w"),
         thermostat(mode=5, mode_key="ModeId"),
     ],
-    ids=["6003", "6003_GS", "S86WMUPR", "numeric-ModeId"],
+    ids=["6003", "6003_GS", "S86WMUPR", "8476w", "numeric-ModeId"],
 )
 def test_emergency_heat_is_not_offered_without_the_confirmed_contract(record):
     profile = ThermostatProfile()

@@ -193,7 +193,9 @@ def test_target_outside_the_reported_limits_is_never_sent(humidity) -> None:
         )
 
 
-@pytest.mark.parametrize("model", ["6003", "6003_GS", "S86WMUPR", "8920", "unverified"])
+@pytest.mark.parametrize(
+    "model", ["6003", "6003_GS", "S86WMUPR", "8476w", "8920", "unverified"]
+)
 def test_other_models_get_no_control(model) -> None:
     """Only the exact 8920W models share the captured contract."""
     record = _record(model=model)

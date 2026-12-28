@@ -100,12 +100,13 @@ target would have to leave its range. A setpoint change made while a schedule
 is active may cause the thermostat to enter a temporary hold until the next
 schedule period.
 
-The exact API model `8476w` also uses the 8920W native-Celsius, mode, fan,
-and setpoint contracts, including the same setpoint restrictions. Its hold
-control is disabled, even if a hold key is reported. The 8920W emergency
-heat and attached-dehumidifier controls may also be offered when their
-required fields are present. These reused contracts have not been independently
-verified on 8476W hardware in this change.
+The exact API model `8476w` uses the same native-Celsius readings and the same
+mode, fan, and setpoint controls as the 8920W, with the same setpoint
+restrictions. An owner tested these on an 8476W with a Fahrenheit display:
+changes made in Home Assistant appeared on the thermostat and in the official
+app, and changes made there appeared in Home Assistant. Hold, emergency heat,
+and attached-dehumidifier control were not part of that test and are not
+offered on an 8476W.
 
 Setpoint writes are also enabled for an exact `6003` or `6003_GS` zone-control
 API model with `manage` access, on every reported zone, when the thermostat
@@ -267,7 +268,7 @@ Depending on device payloads, the integration may expose:
 
 Each supported thermostat creates one `climate` entity per reported zone.
 
-For an 8920W, 6003, or 8476W contract and `manage` account access:
+For a tested 8920W, 6003, or 8476W contract and `manage` account access:
 
 - set HVAC mode to off, heat, cool, or heat/cool auto
 - set fan mode
