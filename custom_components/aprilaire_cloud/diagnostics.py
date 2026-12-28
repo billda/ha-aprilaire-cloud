@@ -25,6 +25,7 @@ from .profiles import (
     dehumidifier_control_diagnostics,
     normalize_device,
     status_requests_for_record,
+    thermostat_setpoint_diagnostics,
 )
 
 
@@ -103,6 +104,7 @@ def _profile_diagnostics(device: DeviceRecord) -> dict[str, Any]:
                     for zone_key, zone in sorted(normalized.zones.items())
                 },
                 "iaq_keys": sorted(normalized.iaq),
+                "setpoints": thermostat_setpoint_diagnostics(device),
             }
 
     return details

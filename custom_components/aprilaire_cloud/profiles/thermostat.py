@@ -550,9 +550,14 @@ def _setpoint_grid_unit(record: DeviceRecord, zones: tuple[str, ...]) -> str | N
         if len(zones) != 1:
             return None
         # A Celsius display is untested on the 8476W (PR 27). On an 8920W its
-        # gap is known only from the reported setting (issue 21).
+        # gap is known only from the reported setting (issue 21). The Celsius
+        # units seen so far report it through the zone ``scale``; a Celsius
+        # setup unit beside a Fahrenheit ``scale`` has not been seen, and
+        # which one the display follows is unknown.
         if unit == "C" and (
-            model in _REPORTER_TESTED_8476W_MODELS or _reported_deadband(record) is None
+            model in _REPORTER_TESTED_8476W_MODELS
+            or _reported_deadband(record) is None
+            or _zone_display_scale(record, zones[0]) == "F"
         ):
             return None
         return unit
@@ -591,6 +596,25 @@ def _reported_deadband(record: DeviceRecord) -> float | None:
     ):
         return None
     return deadband
+
+
+def thermostat_setpoint_diagnostics(record: DeviceRecord) -> dict[str, Any]:
+    """Describe what selects the setpoint grid and the heat/cool gap.
+
+    Only unit enums and the deadband setting as whole °F (2 to 9) are returned
+    as values. A deadband that is present but not usable shows as present
+    with no setting, which is how a different wire format would be noticed.
+    """
+    zones = thermostat_zone_keys_for_record(record)
+    thermostat = record.device_setup.get("thermostat")
+    deadband = _reported_deadband(record)
+    return {
+        "setup_display_unit": explicit_temperature_unit(record.device_setup),
+        "zone_scales": {zone: _zone_display_scale(record, zone) for zone in zones},
+        "setpoint_grid_unit": _setpoint_grid_unit(record, zones),
+        "has_deadband": isinstance(thermostat, dict) and "deadband" in thermostat,
+        "deadband_fahrenheit": None if deadband is None else _deadband_fahrenheit(deadband),
+    }
 
 
 def _deadband_fahrenheit(deadband: float) -> int:

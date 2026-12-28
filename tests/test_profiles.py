@@ -28,6 +28,7 @@ from custom_components.aprilaire_cloud.profiles import (
     SetThermostatSetpoints,
     dehumidifier_control_diagnostics,
     get_profile,
+    thermostat_setpoint_diagnostics,
 )
 from custom_components.aprilaire_cloud.state import (
     apply_device_message,
@@ -973,7 +974,7 @@ def test_unknown_or_missing_scale_keeps_setpoints_read_only(
 
 @pytest.mark.parametrize(
     ("display_unit", "zone_scale", "resolved"),
-    ((None, "C", "C"), ("C", "F", "C"), ("F", "C", "F")),
+    ((None, "C", "C"), ("C", "C", "C"), ("F", "C", "F")),
 )
 def test_setup_unit_wins_over_zone_scale_for_the_8920w_grid(
     display_unit: str | None,
@@ -994,6 +995,50 @@ def test_setup_unit_wins_over_zone_scale_for_the_8920w_grid(
     ]
     assert capability.writable is True
     assert capability.display_unit == resolved
+
+
+def test_celsius_setup_unit_beside_a_fahrenheit_scale_keeps_an_8920w_read_only() -> None:
+    """Which field the display follows is unknown, so the new grid is not offered."""
+    record = _thermostat_setpoint_contract(
+        model="8920W_GS", display_unit="C", zone_scale="F"
+    )
+    setup = dict(record.device_setup)
+    setup["thermostat"] = {**setup["thermostat"], "deadband": 1.66}
+    record = replace(record, device_setup=setup)
+    profile = get_profile(record.profile_key)
+    assert profile is not None
+    capability = profile.capabilities(record).commands[
+        CommandType.THERMOSTAT_SETPOINTS
+    ]
+    assert capability.writable is False
+    assert capability.unavailable_reason == "temperature_patch_contract_unconfirmed"
+
+
+@pytest.mark.parametrize(
+    ("deadband", "present", "setting"),
+    ((2.77, True, 5), (1.66, True, 3), (12, True, None), (None, False, None)),
+)
+def test_thermostat_setpoint_diagnostics_name_the_grid_and_deadband(
+    deadband: float | None, present: bool, setting: int | None
+) -> None:
+    """Diagnostics show the units and the deadband setting, never a reading."""
+    record = _thermostat_setpoint_contract(
+        model="8920W_GS", display_unit=None, zone_scale="F"
+    )
+    if deadband is not None:
+        setup = dict(record.device_setup)
+        setup["thermostat"] = {**setup["thermostat"], "deadband": deadband}
+        record = replace(record, device_setup=setup)
+
+    details = thermostat_setpoint_diagnostics(record)
+
+    assert details == {
+        "setup_display_unit": None,
+        "zone_scales": {"PZ1": "F"},
+        "setpoint_grid_unit": "F",
+        "has_deadband": present,
+        "deadband_fahrenheit": setting,
+    }
 
 
 async def test_wireless_control_target_write_reaches_the_cloud(

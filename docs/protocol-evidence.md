@@ -178,7 +178,11 @@ unit system, because the display preference selects the setpoint grid. The displ
 preference is read from device setup; only when setup reports no unit does an
 explicit `scale` in every exposed zone's authoritative settings count
 (`live_confirmed` on an 8920W_GS). A missing, unknown, or disagreeing `scale` stays read-only,
-and a setup unit always wins over `scale`.
+and a setup unit wins over `scale`, with one exception: a Celsius setup unit
+beside a Fahrenheit `scale` keeps an 8920W read-only, because that pairing has
+not been seen and the Celsius grid is new. Diagnostics list both units, the
+resolved grid, and the deadband setting in whole °F under
+`thermostat.setpoints`, so a report can confirm what a unit sends.
 
 ## Open evidence gaps
 

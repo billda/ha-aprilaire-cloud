@@ -167,6 +167,13 @@ async def test_diagnostics_include_value_free_thermostat_shape(
         "thermostat_setpoints",
     ]
     assert profile["thermostat"]["zones"]["PZ1"]["has_current_temperature"] is True
+    assert set(profile["thermostat"]["setpoints"]) == {
+        "setup_display_unit",
+        "zone_scales",
+        "setpoint_grid_unit",
+        "has_deadband",
+        "deadband_fahrenheit",
+    }
     assert THERMOSTAT_DEVICE_ID not in serialized
     assert '"raw_mode"' not in serialized
     settings_shape = diagnostics["snapshot"]["devices"]["device_1"]["payload_shapes"][
