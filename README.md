@@ -23,7 +23,7 @@ This project is unofficial and is not affiliated with AprilAire.
 | --- | --- |
 | Platform | Home Assistant custom integration via HACS |
 | Cloud | `aprilaire.io` |
-| Device focus | Capability-matched AprilAire dehumidifiers and beta 8920W and 6003 thermostat support |
+| Device focus | Capability-matched AprilAire dehumidifiers and beta 8920W, 6003, and 8476W thermostat support |
 | Setup style | UI-only config entry |
 | Update model | WebSocket-first with bounded REST fallback |
 | Multi-device support | Yes, across multiple locations on one account |
@@ -103,6 +103,14 @@ A setpoint change made while a schedule
 is active may cause the thermostat to enter a temporary hold until the next
 schedule period.
 
+The exact API model `8476w` uses the same native-Celsius readings and the same
+mode, fan, and setpoint controls as the 8920W, with the same setpoint
+restrictions, but targets are writable only on a Fahrenheit display. An owner tested these on an 8476W with a Fahrenheit display:
+changes made in Home Assistant appeared on the thermostat and in the official
+app, and changes made there appeared in Home Assistant. Hold, emergency heat,
+and attached-dehumidifier control were not part of that test and are not
+offered on an 8476W.
+
 Setpoint writes are also enabled for an exact `6003` or `6003_GS` zone-control
 API model with `manage` access, on every reported zone, when the thermostat
 display preference is explicit and Home Assistant is configured for that same
@@ -117,8 +125,8 @@ closer than that. A 6003 can report
 an accepted change a few seconds late, so an unmatched 6003 setpoint stays
 pending instead of being treated as rejected.
 
-A Home Assistant unit system that differs from the thermostat display unit, legacy setpoint-key aliases,
-multi-zone 8920W contracts, a 6003 without an explicit display unit, and
+A Celsius-display 8476W, a Home Assistant unit system that differs from the
+thermostat display unit, legacy setpoint-key aliases, multi-zone 8920W contracts, a 6003 without an explicit display unit, and
 unknown models remain read-only. An exact `S86WMUPR` model reports its
 temperatures through the same native-Celsius read contract and is otherwise
 read-only. The integration does not infer temperature units from numeric
@@ -262,14 +270,16 @@ Depending on device payloads, the integration may expose:
 
 Each supported thermostat creates one `climate` entity per reported zone.
 
-For a confirmed 8920W or 6003 contract and `manage` account access:
+For a tested 8920W, 6003, or 8476W contract and `manage` account access:
 
 - set HVAC mode to off, heat, cool, or heat/cool auto
 - set fan mode
-- set hold/preset mode when the zone reports the captured hold key
+- set hold/preset mode on an 8920W or 6003 when the zone reports the captured hold key
 - on an 8920W, set heat and cool targets when exactly one zone reports the
   native-Celsius `heat`/`cool` contract, the display preference is explicit,
   and Home Assistant is configured for that same unit
+- on an 8476W, set heat and cool targets under the same conditions, but only
+  with a Fahrenheit display and Home Assistant configured for Fahrenheit
 - on a 6003, set heat and cool targets per zone when the display preference is
   explicit and Home Assistant is configured for that same unit
 

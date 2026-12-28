@@ -61,12 +61,19 @@ access, native-Celsius values, and exact `heat`/`cool` keys:
 
 - exact `8920W`/`8920W_GS` models with exactly one reported zone, an explicit
   display preference, and Home Assistant configured for that same unit;
+- the exact `8476w` model with exactly one reported zone, an explicit
+  Fahrenheit display preference, and Home Assistant configured for Fahrenheit;
 - exact `6003`/`6003_GS` models, per reported zone, with an explicit display
   preference and Home Assistant configured for that same unit.
 
-Home Assistant performs display conversion. A Home Assistant unit system that differs from the thermostat display unit, a
+The 8476W shares the 8920W readings and its mode, fan, and setpoint controls,
+tested by an owner on hardware (pull request 27). Its hold, emergency heat,
+and attached-dehumidifier controls are untested and not offered. Home
+Assistant performs display conversion.
+Celsius-display 8476W devices, a
+Home Assistant unit system that differs from the thermostat display unit, a
 6003 without an explicit display unit, legacy setpoint aliases, unknown
-models, multi-zone 8920W contracts, incomplete zone contracts, and read-only
+models, multi-zone 8920W or 8476W contracts, incomplete zone contracts, and read-only
 accounts must remain read-only.
 
 For the enabled beta contracts, test only safe values within the reported

@@ -76,8 +76,16 @@ _CONFIRMED_8920W_EMERGENCY_HEAT_MODE = "emergency-heat"
 _CONFIRMED_8920W_FANS = ("auto", "on", "circulate")
 _CONFIRMED_8920W_HOLDS = ("none", "temporary", "permanent", "vacation")
 _CONFIRMED_8920W_MODELS = frozenset({"8920W", "8920W_GS"})
+# PR 27: the exact API model "8476w" (reported in lower case) was run on the
+# contributor's thermostat with the 8920W native-Celsius readings and the
+# mode, fan and setpoint writes; changes were followed on the wall unit and in
+# the official app, in both directions. Hold, emergency heat and
+# attached-dehumidifier writes were not part of that test, so those gates keep
+# to the 8920W models.
+_REPORTER_TESTED_8476W_MODELS = frozenset({"8476w"})
+_8920W_CONTRACT_MODELS = _CONFIRMED_8920W_MODELS | _REPORTER_TESTED_8476W_MODELS
 _CONFIRMED_6003_MODELS = frozenset({"6003", "6003_GS"})
-_CONFIRMED_THERMOSTAT_MODELS = _CONFIRMED_8920W_MODELS | _CONFIRMED_6003_MODELS
+_CONFIRMED_THERMOSTAT_MODELS = _8920W_CONTRACT_MODELS | _CONFIRMED_6003_MODELS
 # Exact models whose readings are reporter-tested as native Celsius (issue 18)
 # but whose write contracts are not confirmed. They gain typed telemetry only.
 _NATIVE_CELSIUS_READ_ONLY_MODELS = frozenset({"S86WMUPR"})
@@ -540,8 +548,13 @@ def _setpoint_grid_unit(record: DeviceRecord, zones: tuple[str, ...]) -> str | N
     """
     model = _thermostat_model(record)
     unit = _display_temperature_unit(record, zones)
-    if model in _CONFIRMED_8920W_MODELS:
-        return unit if len(zones) == 1 else None
+    if model in _8920W_CONTRACT_MODELS:
+        if len(zones) != 1:
+            return None
+        # A Celsius display is untested on the 8476W (PR 27).
+        if model in _REPORTER_TESTED_8476W_MODELS and unit != "F":
+            return None
+        return unit
     if model in _CONFIRMED_6003_MODELS and zones:
         return unit
     return None
@@ -930,12 +943,16 @@ class ThermostatProfile:
             )
             allowed = _CONFIRMED_8920W_FANS if available else ()
         elif command_type is CommandType.THERMOSTAT_HOLD:
-            available = model_confirmed and any(
-                any(
-                    key in _zone_mapping(record, zone)[1]
-                    for key in ("holdType", "HoldType")
+            available = (
+                model_confirmed
+                and _thermostat_model(record) not in _REPORTER_TESTED_8476W_MODELS
+                and any(
+                    any(
+                        key in _zone_mapping(record, zone)[1]
+                        for key in ("holdType", "HoldType")
+                    )
+                    for zone in zones
                 )
-                for zone in zones
             )
             allowed = _CONFIRMED_8920W_HOLDS if available else ()
         elif command_type is CommandType.THERMOSTAT_SETPOINTS:
@@ -1217,7 +1234,7 @@ class ThermostatProfile:
         # the inactive setpoint as-is in heat or cool mode, so its deadband
         # applies only while the zone is in auto.
         deadband_applies = (
-            _thermostat_model(record) in _CONFIRMED_8920W_MODELS
+            _thermostat_model(record) in _8920W_CONTRACT_MODELS
             or _normalize_enum(first_present(settings, "mode", "ModeId"), _MODE_BY_ID) == "auto"
         )
         whole_fahrenheit = grid_unit == "F"
