@@ -78,8 +78,8 @@ accounts must remain read-only.
 
 For the enabled beta contracts, test only safe values within the reported
 40–90°F heat and 50–93°F cool ranges (4.5–32.0°C and 10.0–33.5°C on a
-Celsius display). Keep at least 3°F (on a Celsius display, 1.5°C on a 6003 or
-2.5°C on an 8920W) between targets and
+Celsius display). Keep the targets at least the thermostat's deadband
+setting apart (3°F, or 1.5°C on a Celsius display, by default) and
 restore the original targets and schedule/hold state after testing. Setpoint
 changes during a schedule may put the thermostat into a temporary hold.
 

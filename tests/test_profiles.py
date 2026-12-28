@@ -984,6 +984,9 @@ def test_setup_unit_wins_over_zone_scale_for_the_8920w_grid(
     record = _thermostat_setpoint_contract(
         model="8920W_GS", display_unit=display_unit, zone_scale=zone_scale
     )
+    setup = dict(record.device_setup)
+    setup["thermostat"] = {**setup["thermostat"], "deadband": 1.66}
+    record = replace(record, device_setup=setup)
     profile = get_profile(record.profile_key)
     assert profile is not None
     capability = profile.capabilities(record).commands[

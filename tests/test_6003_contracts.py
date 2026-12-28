@@ -97,12 +97,12 @@ def test_companion_reaches_but_never_passes_its_limit():
     # The guard itself: a companion that would land past its range is refused.
     with pytest.raises(CommandValidationError, match=r"1\.5°C deadband .* out of range"):
         ThermostatProfile._keep_deadband(
-            32.5, 33.0, heat_changed=True, cool_changed=False, whole_fahrenheit=False
+            32.5, 33.0, heat_changed=True, cool_changed=False, whole_fahrenheit=False, gap=1.5
         )
     with pytest.raises(CommandValidationError, match=r"3°F deadband .* out of range"):
         ThermostatProfile._keep_deadband(
             fahrenheit(91), fahrenheit(93), heat_changed=True, cool_changed=False,
-            whole_fahrenheit=True,
+            whole_fahrenheit=True, gap=3,
         )
 
 
@@ -338,44 +338,114 @@ def test_8920w_mode_change_to_auto_is_not_prechecked():
     ).payload == {"thermostatPZ1": {"mode": "auto"}}
 
 
+def with_deadband(record, deadband, unit="C"):
+    """Report the installer deadband the way device setup does."""
+    return replace(
+        record,
+        device_setup={
+            "type": "thermostat",
+            "thermostat": {"temperatureUnit": unit, "deadband": deadband},
+        },
+    )
+
+
 @pytest.mark.parametrize("model", ["8920W", "8920W_GS"])
 def test_8920w_with_celsius_display_offers_the_half_degree_grid(model):
     # Issue 21: exact 0.5C values are stored and the app's lowest heat is 4.5C.
-    capability = setpoint_capability(thermostat(model, cool=24))
+    capability = setpoint_capability(with_deadband(thermostat(model, cool=24), 1.66))
     assert capability.writable is True
     assert capability.display_unit == "C"
     assert (capability.minimum, capability.maximum, capability.step) == (4.5, 33.5, 0.5)
 
 
+@pytest.mark.parametrize("deadband", [None, "1.66", True, 0, -1.66, 0.55, 5.55, 10])
+def test_8920w_celsius_without_a_usable_deadband_stays_read_only(deadband):
+    record = with_deadband(thermostat("8920W_GS", cool=24), deadband)
+    if deadband == "1.66":  # Numeric strings are accepted like other readings.
+        assert setpoint_capability(record).writable is True
+        return
+    assert setpoint_capability(record).writable is False
+    with pytest.raises(CommandNotSupportedError):
+        ThermostatProfile().encode_command(record, SetThermostatSetpoints("PZ1", heat=20.5))
+
+
 def test_8920w_celsius_write_matches_the_issue_21_app_capture():
-    result = ThermostatProfile().encode_command(
-        thermostat("8920W_GS", mode="auto", heat=20.0, cool=24),
-        SetThermostatSetpoints("PZ1", heat=20.5),
-    )
+    record = with_deadband(thermostat("8920W_GS", mode="auto", heat=20.0, cool=24), 2.77)
+    result = ThermostatProfile().encode_command(record, SetThermostatSetpoints("PZ1", heat=20.5))
     assert result.payload == {"thermostatPZ1": {"heat": 20.5, "cool": 24}}
 
 
 @pytest.mark.parametrize("mode", ["auto", "heat", "cool"])
 @pytest.mark.parametrize(
-    ("heat", "cool", "request_", "expected"),
+    ("deadband", "heat", "cool", "request_", "expected"),
     [
-        # The issue 21 unit kept 2.5C: 23.5 cool moved heat to 21.0.
-        (21.5, 24, {"cool": 23.5}, {"heat": 21.0, "cool": 23.5}),
-        (20, 24, {"heat": 22}, {"heat": 22.0, "cool": 24.5}),
-        # Exactly at the gap nothing moves.
-        (20, 24, {"heat": 21.5}, {"heat": 21.5, "cool": 24}),
+        # Issue 21, 5F setting: the app moved heat to 21.0 for cool at 23.5.
+        (2.77, 21.5, 24, {"cool": 23.5}, {"heat": 21.0, "cool": 23.5}),
+        (2.77, 20, 24, {"heat": 22}, {"heat": 22.0, "cool": 24.5}),
+        (2.77, 20, 24, {"heat": 21.5}, {"heat": 21.5, "cool": 24}),
+        # Issue 8, 3F setting: the app kept 1.5C.
+        (1.66, 20, 24, {"heat": 22.5}, {"heat": 22.5, "cool": 24}),
+        (1.66, 20, 24, {"heat": 23}, {"heat": 23.0, "cool": 24.5}),
     ],
 )
-def test_8920w_celsius_companion_keeps_the_wider_gap(mode, heat, cool, request_, expected):
-    result = ThermostatProfile().encode_command(
-        thermostat("8920W_GS", mode=mode, heat=heat, cool=cool),
-        SetThermostatSetpoints("PZ1", **request_),
-    )
+def test_8920w_celsius_companion_follows_the_reported_deadband(
+    mode, deadband, heat, cool, request_, expected
+):
+    record = with_deadband(thermostat("8920W_GS", mode=mode, heat=heat, cool=cool), deadband)
+    result = ThermostatProfile().encode_command(record, SetThermostatSetpoints("PZ1", **request_))
     assert result.payload == {"thermostatPZ1": expected}
 
 
+@pytest.mark.parametrize("model", ["8920W_GS", "8476w", "6003"])
+def test_fahrenheit_companion_follows_the_reported_deadband(model):
+    # Issue 21: with a 5F setting the app pushed cool to 74 for heat at 69.
+    record = with_deadband(
+        thermostat(model, mode="auto", heat=fahrenheit(67), cool=fahrenheit(73)), 2.77, "F"
+    )
+    result = ThermostatProfile().encode_command(
+        record, SetThermostatSetpoints("PZ1", heat=fahrenheit(69))
+    )
+    assert result.payload == {"thermostatPZ1": {"heat": fahrenheit(69), "cool": fahrenheit(74)}}
+
+
+@pytest.mark.parametrize("setting", range(2, 10))
+def test_every_deadband_setting_resolves_on_both_grids(setting):
+    from custom_components.aprilaire_cloud.profiles.thermostat import (
+        _deadband_gap,
+        _deadband_satisfied,
+    )
+
+    truncated = int(setting * 5 / 9 * 100 + 1e-6) / 100
+    record = with_deadband(thermostat(), truncated)
+    assert _deadband_gap(record, whole_fahrenheit=True) == setting
+    gap = _deadband_gap(record, whole_fahrenheit=False)
+    assert gap == int(setting * 5 / 9 * 2 + 1e-6) / 2
+    # The raw comparison used before a 6003 enters auto also holds on whole F.
+    for heat in range(40, 85):
+        for apart, allowed in ((setting, True), (setting - 1, False)):
+            assert _deadband_satisfied(
+                int((heat - 32) * 5 / 9 * 100 + 1e-6) / 100,
+                int((heat + apart - 32) * 5 / 9 * 100 + 1e-6) / 100,
+                whole_fahrenheit=False,
+                gap=gap,
+            ) is allowed
+
+
+def test_6003_auto_change_uses_the_reported_deadband():
+    from custom_components.aprilaire_cloud.profiles import SetThermostatMode
+
+    command = SetThermostatMode("PZ1", mode="auto")
+    record = with_deadband(thermostat(heat=22, cool=24), 2.77)
+    with pytest.raises(CommandValidationError):
+        ThermostatProfile().encode_command(record, command)
+    record = with_deadband(thermostat(heat=22, cool=24.5), 2.77)
+    assert ThermostatProfile().encode_command(record, command).payload == {
+        "thermostatPZ1": {"mode": "auto"}
+    }
+
+
 def test_8920w_celsius_rejects_pairs_it_cannot_separate():
-    record = thermostat("8920W_GS", mode="auto", heat=20, cool=25)
+    record = with_deadband(thermostat("8920W_GS", mode="auto", heat=20, cool=25), 2.77)
     with pytest.raises(CommandValidationError, match=r"at least 2\.5°C"):
         ThermostatProfile().encode_command(
             record, SetThermostatSetpoints("PZ1", heat=22, cool=24)

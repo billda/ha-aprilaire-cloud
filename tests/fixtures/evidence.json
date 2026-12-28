@@ -154,7 +154,7 @@
     "thermostat-attached dehumidifier target acceptance outside the reported setPointLimits or while off, and the eq-wait status seen through the entity",
     "emergency heat write on an 8920W system without emergency heat equipment",
     "raw API model and authoritative asOf sequence for the issue 8 setpoint capture",
-    "8920W Celsius-display deadband over the API, and which setting controls it",
+    "thermostat pairs inside a deadband setting other than 3 F over the API",
     "whether both heat and cool values are mandatory in every thermostat mode",
     "correctly labeled companion-setpoint movement at the 3 F boundary"
   ]

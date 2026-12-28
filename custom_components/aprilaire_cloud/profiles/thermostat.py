@@ -93,19 +93,16 @@ _NATIVE_CELSIUS_MODELS = _CONFIRMED_THERMOSTAT_MODELS | _NATIVE_CELSIUS_READ_ONL
 _CONFIRMED_8920W_NATIVE_TEMPERATURE_UNIT = "C"
 _CONFIRMED_8920W_HEAT_RANGE_F = (40, 90)
 _CONFIRMED_8920W_COOL_RANGE_F = (50, 93)
-_CONFIRMED_8920W_DEADBAND_F = 3
 _CONFIRMED_8920W_STEP_C = 5 / 9
 # A Celsius-display thermostat uses a 0.5°C grid. The Fahrenheit limits snap
 # inward to that grid: heat 4.5 to 32.0°C and cool 10.0 to 33.5°C.
 _CELSIUS_DISPLAY_STEP_C = 0.5
-# A Celsius display keeps heat and cool 1.5°C apart, which is 3°F rounded down
-# to the 0.5°C grid. On a 6003 a 1.5°C pair was stored and a 1.0°C pair was
-# silently ignored (issue 9).
-_CELSIUS_DISPLAY_DEADBAND_C = 1.5
-# The Celsius gap differs between 8920W units: the official app kept 1.5°C on
-# one (issue 8) and 2.5°C on another (issue 21). No known payload
-# field reports it, so the wider observed gap is used.
-_CONFIRMED_8920W_CELSIUS_DEADBAND_C = 2.5
+# The heat/cool gap is an installer setting (2 to 9°F, default 3°F) reported in
+# device setup. These defaults apply only when it is missing. On a 6003 a 1.5°C
+# pair was stored and a 1.0°C pair was silently ignored (issue 9).
+_DEADBAND_RANGE_F = (2, 9)
+_DEFAULT_DEADBAND_F = 3
+_DEFAULT_DEADBAND_C = 1.5
 _TEMPERATURE_WIRE_DECIMALS = 2
 _TEMPERATURE_CONFIRM_ABS_TOLERANCE_C = 0.011
 _TEMPERATURE_WIRE_RANGE_TOLERANCE_F = 0.02
@@ -543,7 +540,8 @@ def _setpoint_grid_unit(record: DeviceRecord, zones: tuple[str, ...]) -> str | N
     Fahrenheit display and 0.5°C for a Celsius display. The grid therefore
     follows the explicit display preference, never the model. The 8920W
     contract is confirmed only for one zone and the 6003 contract per zone,
-    each for either explicit display unit.
+    each for either explicit display unit. A Celsius-display 8920W must also
+    report its deadband.
     Without an explicit unit the grid is unknown and writes stay disabled.
     """
     model = _thermostat_model(record)
@@ -551,8 +549,11 @@ def _setpoint_grid_unit(record: DeviceRecord, zones: tuple[str, ...]) -> str | N
     if model in _8920W_CONTRACT_MODELS:
         if len(zones) != 1:
             return None
-        # A Celsius display is untested on the 8476W (PR 27).
-        if model in _REPORTER_TESTED_8476W_MODELS and unit != "F":
+        # A Celsius display is untested on the 8476W (PR 27). On an 8920W its
+        # gap is known only from the reported setting (issue 21).
+        if unit == "C" and (
+            model in _REPORTER_TESTED_8476W_MODELS or _reported_deadband(record) is None
+        ):
             return None
         return unit
     if model in _CONFIRMED_6003_MODELS and zones:
@@ -574,31 +575,57 @@ def _celsius_grid_limits(limits: tuple[int, int]) -> tuple[float, float]:
     )
 
 
-def _celsius_deadband(record: DeviceRecord) -> float:
-    """Return the gap a Celsius-display model is known to accept."""
-    if _thermostat_model(record) in _CONFIRMED_8920W_MODELS:
-        return _CONFIRMED_8920W_CELSIUS_DEADBAND_C
-    return _CELSIUS_DISPLAY_DEADBAND_C
+def _reported_deadband(record: DeviceRecord) -> float | None:
+    """Return the installer deadband from device setup in Celsius degrees.
+
+    The cloud reports it as a Celsius difference truncated to two decimals,
+    so the 3°F default reads 1.66. A value outside the thermostat's 2 to 9°F
+    setting range is treated as not reported.
+    """
+    thermostat = record.device_setup.get("thermostat")
+    if not isinstance(thermostat, dict):
+        return None
+    deadband = coerce_float(thermostat.get("deadband"))
+    if deadband is None or not (
+        _DEADBAND_RANGE_F[0] <= _deadband_fahrenheit(deadband) <= _DEADBAND_RANGE_F[1]
+    ):
+        return None
+    return deadband
+
+
+def _deadband_fahrenheit(deadband: float) -> int:
+    """Return a reported deadband in whole °F, undoing the wire truncation."""
+    return ceil(deadband * 9 / 5 - _TEMPERATURE_WIRE_RANGE_TOLERANCE_F)
+
+
+def _deadband_gap(record: DeviceRecord, *, whole_fahrenheit: bool) -> float:
+    """Return the smallest heat/cool gap on the display grid, in its unit.
+
+    A Celsius display rounds the setting down to its 0.5°C grid: 3°F keeps
+    1.5°C apart and 5°F keeps 2.5°C apart (issues 8, 9 and 21).
+    """
+    deadband = _reported_deadband(record)
+    if deadband is None:
+        return _DEFAULT_DEADBAND_F if whole_fahrenheit else _DEFAULT_DEADBAND_C
+    if whole_fahrenheit:
+        return _deadband_fahrenheit(deadband)
+    step = _CELSIUS_DISPLAY_STEP_C
+    return floor((deadband + _TEMPERATURE_CONFIRM_ABS_TOLERANCE_C) / step) * step
 
 
 def _deadband_satisfied(
-    heat: float,
-    cool: float,
-    *,
-    whole_fahrenheit: bool,
-    celsius_deadband: float = _CELSIUS_DISPLAY_DEADBAND_C,
+    heat: float, cool: float, *, whole_fahrenheit: bool, gap: float
 ) -> bool:
-    """Return whether a native-C pair keeps the thermostat's deadband.
+    """Return whether a native-C pair keeps ``gap``, given in the grid's unit.
 
     Whole-Fahrenheit pairs are compared on that grid because the thermostat
     stores them as truncated two-decimal Celsius. Other pairs are compared as
-    raw Celsius against the model's Celsius-display deadband. At the default
-    1.5°C that raw test also separates whole-Fahrenheit pairs correctly: 3°F
-    apart is 1.66°C and 2°F apart is 1.11°C.
+    raw Celsius. With the gap rounded down to 0.5°C, that raw test also
+    separates whole-Fahrenheit pairs correctly across the 2 to 9°F range.
     """
     if whole_fahrenheit:
-        return _fahrenheit_grid(cool) - _fahrenheit_grid(heat) >= _CONFIRMED_8920W_DEADBAND_F
-    return cool - heat >= celsius_deadband - _TEMPERATURE_CONFIRM_ABS_TOLERANCE_C
+        return _fahrenheit_grid(cool) - _fahrenheit_grid(heat) >= gap
+    return cool - heat >= gap - _TEMPERATURE_CONFIRM_ABS_TOLERANCE_C
 
 
 def _same_grid_value(requested: float, current: float, *, whole_fahrenheit: bool) -> bool:
@@ -1158,7 +1185,7 @@ class ThermostatProfile:
             ):
                 raise CommandNotSupportedError("emergency heat is not confirmed for this zone")
             if command.mode == "auto" and _thermostat_model(record) in _CONFIRMED_6003_MODELS:
-                self._require_auto_ready_pair(settings)
+                self._require_auto_ready_pair(record, settings)
             return self._encode_enum_setting(
                 settings,
                 value=command.mode,
@@ -1238,12 +1265,12 @@ class ThermostatProfile:
             or _normalize_enum(first_present(settings, "mode", "ModeId"), _MODE_BY_ID) == "auto"
         )
         whole_fahrenheit = grid_unit == "F"
-        celsius_deadband = _celsius_deadband(record)
+        gap = _deadband_gap(record, whole_fahrenheit=whole_fahrenheit)
         if deadband_applies and not _deadband_satisfied(
             heat,
             cool,
             whole_fahrenheit=whole_fahrenheit,
-            celsius_deadband=celsius_deadband,
+            gap=gap,
         ):
             heat, cool = ThermostatProfile._keep_deadband(
                 heat,
@@ -1255,7 +1282,7 @@ class ThermostatProfile:
                     cool, current_cool, whole_fahrenheit=whole_fahrenheit
                 ),
                 whole_fahrenheit=whole_fahrenheit,
-                celsius_deadband=celsius_deadband,
+                gap=gap,
             )
         return {"heat": heat, "cool": cool}
 
@@ -1267,7 +1294,7 @@ class ThermostatProfile:
         heat_changed: bool,
         cool_changed: bool,
         whole_fahrenheit: bool,
-        celsius_deadband: float = _CELSIUS_DISPLAY_DEADBAND_C,
+        gap: float,
     ) -> tuple[float, float]:
         """Move the unchanged setpoint away so the pair keeps the deadband.
 
@@ -1277,24 +1304,24 @@ class ThermostatProfile:
         deadband, or that would push the other side past its range, is
         rejected instead.
         """
-        gap = "3°F" if whole_fahrenheit else f"{celsius_deadband}°C"
+        label = f"{gap}°F" if whole_fahrenheit else f"{gap}°C"
         if heat_changed == cool_changed:
             raise CommandValidationError(
-                f"heat and cool setpoints must be separated by at least {gap}"
+                f"heat and cool setpoints must be separated by at least {label}"
             )
         if whole_fahrenheit:
             if heat_changed:
                 cool = _wire_celsius_from_fahrenheit(
-                    _fahrenheit_grid(heat) + _CONFIRMED_8920W_DEADBAND_F
+                    _fahrenheit_grid(heat) + int(gap)
                 )
             else:
                 heat = _wire_celsius_from_fahrenheit(
-                    _fahrenheit_grid(cool) - _CONFIRMED_8920W_DEADBAND_F
+                    _fahrenheit_grid(cool) - int(gap)
                 )
         elif heat_changed:
-            cool = heat + celsius_deadband
+            cool = heat + gap
         else:
-            heat = cool - celsius_deadband
+            heat = cool - gap
         try:
             ThermostatProfile._validate_setpoint_range(
                 heat, limits=_CONFIRMED_8920W_HEAT_RANGE_F, label="heat"
@@ -1304,19 +1331,24 @@ class ThermostatProfile:
             )
         except CommandValidationError as err:
             raise CommandValidationError(
-                f"keeping the {gap} deadband would move the other setpoint out of range: {err}"
+                f"keeping the {label} deadband would move the other setpoint out of range: {err}"
             ) from err
         return heat, cool
 
     @staticmethod
-    def _require_auto_ready_pair(settings: dict[str, Any]) -> None:
+    def _require_auto_ready_pair(record: DeviceRecord, settings: dict[str, Any]) -> None:
         """Refuse a 6003 auto request while its stored pair is missing or crossed."""
         heat = coerce_float(settings.get("heat"))
         cool = coerce_float(settings.get("cool"))
         if heat is None or cool is None:
             raise CommandNotSupportedError("auto mode requires confirmed setpoints")
         # Raw Celsius comparison holds on either grid and needs no display unit.
-        if not _deadband_satisfied(heat, cool, whole_fahrenheit=False):
+        if not _deadband_satisfied(
+            heat,
+            cool,
+            whole_fahrenheit=False,
+            gap=_deadband_gap(record, whole_fahrenheit=False),
+        ):
             raise CommandValidationError("auto mode requires a valid heat/cool deadband")
 
     @staticmethod
