@@ -85,18 +85,21 @@ confirms:
   when reported.
 
 Setpoint writes are enabled only for an exact `8920W` or `8920W_GS` API model
-with `manage` access, exactly one reported zone, an explicit Fahrenheit
-thermostat display preference (from device setup or, when setup reports no
-unit, the zone's `scale` setting), native-Celsius zone values, the captured
-`heat`/`cool` settings keys, and Home Assistant configured to display
-Fahrenheit. The integration snaps requests to the thermostat's
+with `manage` access, exactly one reported zone, an explicit thermostat
+display preference (from device setup or, when setup reports no unit, the
+zone's `scale` setting), native-Celsius zone values, the captured
+`heat`/`cool` settings keys, and Home Assistant configured for that same unit.
+On a Fahrenheit display the integration snaps requests to the thermostat's
 whole-Fahrenheit grid, sends an atomic heat/cool pair in native Celsius at
 two-decimal precision, enforces the reported per-side limits (heat 40–90°F;
 cool 50–93°F), and keeps at least 3°F between the targets. When a change to one
 target would bring the pair closer than 3°F, the integration keeps the target
 you changed and moves the other one, as the thermostat's own controls do. It
 rejects the request if both targets changed into the gap or if the other
-target would have to leave its range. A setpoint change made while a schedule
+target would have to leave its range. On a Celsius display it uses a 0.5°C grid
+(heat 4.5–32.0°C; cool 10.0–33.5°C) and keeps at least 2.5°C between the
+targets: the gap differs between units, and 2.5°C is the widest one reported.
+A setpoint change made while a schedule
 is active may cause the thermostat to enter a temporary hold until the next
 schedule period.
 
@@ -114,8 +117,7 @@ closer than that. A 6003 can report
 an accepted change a few seconds late, so an unmatched 6003 setpoint stays
 pending instead of being treated as rejected.
 
-Celsius-display 8920W setpoint writes, a Home Assistant unit system that
-differs from the thermostat display unit, legacy setpoint-key aliases,
+A Home Assistant unit system that differs from the thermostat display unit, legacy setpoint-key aliases,
 multi-zone 8920W contracts, a 6003 without an explicit display unit, and
 unknown models remain read-only. An exact `S86WMUPR` model reports its
 temperatures through the same native-Celsius read contract and is otherwise
@@ -265,18 +267,19 @@ For a confirmed 8920W or 6003 contract and `manage` account access:
 - set HVAC mode to off, heat, cool, or heat/cool auto
 - set fan mode
 - set hold/preset mode when the zone reports the captured hold key
-- on an 8920W, set heat and cool targets when exactly one zone explicitly
-  reports the Fahrenheit-display/native-Celsius `heat`/`cool` contract and
-  Home Assistant is configured for Fahrenheit
+- on an 8920W, set heat and cool targets when exactly one zone reports the
+  native-Celsius `heat`/`cool` contract, the display preference is explicit,
+  and Home Assistant is configured for that same unit
 - on a 6003, set heat and cool targets per zone when the display preference is
   explicit and Home Assistant is configured for that same unit
 
 Setpoint changes use the thermostat's display grid (whole-Fahrenheit steps, or
-0.5°C steps on a Celsius-display 6003), carry forward the latest locally
+0.5°C steps on a Celsius display), carry forward the latest locally
 requested or authoritative companion target, and fail locally if the resulting
 pair violates the captured limits. When one changed target would break an
 applicable deadband, the other target is moved to keep it (3°F on the
-whole-Fahrenheit grid, 1.5°C on the 0.5°C grid). Schedule editing and
+whole-Fahrenheit grid; on the 0.5°C grid, 1.5°C on a 6003 and 2.5°C on an
+8920W). Schedule editing and
 emergency-heat writes remain disabled. An
 explicitly installed attached humidifier can expose power and humidity-target
 controls plus reported water-panel service state.

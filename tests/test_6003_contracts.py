@@ -338,9 +338,48 @@ def test_8920w_mode_change_to_auto_is_not_prechecked():
     ).payload == {"thermostatPZ1": {"mode": "auto"}}
 
 
-def test_8920w_with_celsius_display_stays_read_only():
-    record = replace(
-        thermostat("8920W", cool=24),
-        device_setup={"type": "thermostat", "thermostat": {"temperatureUnit": "C"}},
+@pytest.mark.parametrize("model", ["8920W", "8920W_GS"])
+def test_8920w_with_celsius_display_offers_the_half_degree_grid(model):
+    # Issue 21: exact 0.5C values are stored and the app's lowest heat is 4.5C.
+    capability = setpoint_capability(thermostat(model, cool=24))
+    assert capability.writable is True
+    assert capability.display_unit == "C"
+    assert (capability.minimum, capability.maximum, capability.step) == (4.5, 33.5, 0.5)
+
+
+def test_8920w_celsius_write_matches_the_issue_21_app_capture():
+    result = ThermostatProfile().encode_command(
+        thermostat("8920W_GS", mode="auto", heat=20.0, cool=24),
+        SetThermostatSetpoints("PZ1", heat=20.5),
     )
-    assert setpoint_capability(record).writable is False
+    assert result.payload == {"thermostatPZ1": {"heat": 20.5, "cool": 24}}
+
+
+@pytest.mark.parametrize("mode", ["auto", "heat", "cool"])
+@pytest.mark.parametrize(
+    ("heat", "cool", "request_", "expected"),
+    [
+        # The issue 21 unit kept 2.5C: 23.5 cool moved heat to 21.0.
+        (21.5, 24, {"cool": 23.5}, {"heat": 21.0, "cool": 23.5}),
+        (20, 24, {"heat": 22}, {"heat": 22.0, "cool": 24.5}),
+        # Exactly at the gap nothing moves.
+        (20, 24, {"heat": 21.5}, {"heat": 21.5, "cool": 24}),
+    ],
+)
+def test_8920w_celsius_companion_keeps_the_wider_gap(mode, heat, cool, request_, expected):
+    result = ThermostatProfile().encode_command(
+        thermostat("8920W_GS", mode=mode, heat=heat, cool=cool),
+        SetThermostatSetpoints("PZ1", **request_),
+    )
+    assert result.payload == {"thermostatPZ1": expected}
+
+
+def test_8920w_celsius_rejects_pairs_it_cannot_separate():
+    record = thermostat("8920W_GS", mode="auto", heat=20, cool=25)
+    with pytest.raises(CommandValidationError, match=r"at least 2\.5°C"):
+        ThermostatProfile().encode_command(
+            record, SetThermostatSetpoints("PZ1", heat=22, cool=24)
+        )
+    # Heat 31.5C would need cool at 34C, past its 33.5C maximum.
+    with pytest.raises(CommandValidationError, match=r"2\.5°C deadband .* out of range"):
+        ThermostatProfile().encode_command(record, SetThermostatSetpoints("PZ1", heat=31.5))

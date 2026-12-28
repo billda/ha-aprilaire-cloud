@@ -582,19 +582,12 @@ def test_8920w_deadband_moves_the_unchanged_companion() -> None:
     ).payload == {"thermostatPZ1": {"heat": 19.44, "cool": 21.11}}
 
 
-@pytest.mark.parametrize(
-    ("model", "display_unit"),
-    (
-        ("unconfirmed-model", "F"),
-        ("8920W", "C"),
-    ),
-)
-def test_setpoints_stay_disabled_outside_exact_fahrenheit_contract(
-    model: str,
-    display_unit: str,
-) -> None:
-    """Unknown models and Celsius-display devices do not acquire write support."""
-    record = _thermostat_setpoint_contract(model=model, display_unit=display_unit)
+@pytest.mark.parametrize("display_unit", ("F", "C"))
+def test_setpoints_stay_disabled_for_unconfirmed_models(display_unit: str) -> None:
+    """Unknown models do not acquire write support on either display unit."""
+    record = _thermostat_setpoint_contract(
+        model="unconfirmed-model", display_unit=display_unit
+    )
     profile = get_profile(record.profile_key)
     assert profile is not None
 
@@ -959,13 +952,13 @@ def test_zone_settings_scale_confirms_fahrenheit_display(zone_scale: str) -> Non
 
 @pytest.mark.parametrize(
     ("display_unit", "zone_scale"),
-    ((None, "C"), (None, "K"), (None, None), ("C", "F")),
+    ((None, "K"), (None, None)),
 )
-def test_zone_scale_cannot_override_or_invent_fahrenheit(
+def test_unknown_or_missing_scale_keeps_setpoints_read_only(
     display_unit: str | None,
     zone_scale: str | None,
 ) -> None:
-    """Celsius, unknown, or missing scale stays read-only; setup unit wins."""
+    """Without an explicit C or F display unit the setpoint grid is unknown."""
     record = _thermostat_setpoint_contract(
         model="8920W_GS", display_unit=display_unit, zone_scale=zone_scale
     )
@@ -976,6 +969,28 @@ def test_zone_scale_cannot_override_or_invent_fahrenheit(
     ]
     assert capability.writable is False
     assert capability.unavailable_reason == "temperature_patch_contract_unconfirmed"
+
+
+@pytest.mark.parametrize(
+    ("display_unit", "zone_scale", "resolved"),
+    ((None, "C", "C"), ("C", "F", "C"), ("F", "C", "F")),
+)
+def test_setup_unit_wins_over_zone_scale_for_the_8920w_grid(
+    display_unit: str | None,
+    zone_scale: str,
+    resolved: str,
+) -> None:
+    """The zone scale selects the grid only when device setup has no unit."""
+    record = _thermostat_setpoint_contract(
+        model="8920W_GS", display_unit=display_unit, zone_scale=zone_scale
+    )
+    profile = get_profile(record.profile_key)
+    assert profile is not None
+    capability = profile.capabilities(record).commands[
+        CommandType.THERMOSTAT_SETPOINTS
+    ]
+    assert capability.writable is True
+    assert capability.display_unit == resolved
 
 
 async def test_wireless_control_target_write_reaches_the_cloud(

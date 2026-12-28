@@ -60,20 +60,19 @@ setpoint writes are available only for two contracts, both with `manage`
 access, native-Celsius values, and exact `heat`/`cool` keys:
 
 - exact `8920W`/`8920W_GS` models with exactly one reported zone, an explicit
-  Fahrenheit thermostat display preference, and Home Assistant configured for
-  Fahrenheit;
+  display preference, and Home Assistant configured for that same unit;
 - exact `6003`/`6003_GS` models, per reported zone, with an explicit display
   preference and Home Assistant configured for that same unit.
 
-Home Assistant performs display conversion. Celsius-display 8920W devices, a
-Home Assistant unit system that differs from the thermostat display unit, a
+Home Assistant performs display conversion. A Home Assistant unit system that differs from the thermostat display unit, a
 6003 without an explicit display unit, legacy setpoint aliases, unknown
 models, multi-zone 8920W contracts, incomplete zone contracts, and read-only
 accounts must remain read-only.
 
 For the enabled beta contracts, test only safe values within the reported
 40–90°F heat and 50–93°F cool ranges (4.5–32.0°C and 10.0–33.5°C on a
-Celsius-display 6003). Keep at least 3°F (1.5°C on a Celsius display) between targets and
+Celsius display). Keep at least 3°F (on a Celsius display, 1.5°C on a 6003 or
+2.5°C on an 8920W) between targets and
 restore the original targets and schedule/hold state after testing. Setpoint
 changes during a schedule may put the thermostat into a temporary hold.
 
