@@ -75,7 +75,7 @@ _CONFIRMED_8920W_MODES = ("off", "heat", "cool", "auto")
 _CONFIRMED_8920W_EMERGENCY_HEAT_MODE = "emergency-heat"
 _CONFIRMED_8920W_FANS = ("auto", "on", "circulate")
 _CONFIRMED_8920W_HOLDS = ("none", "temporary", "permanent", "vacation")
-_CONFIRMED_8920W_MODELS = frozenset({"8920W", "8920W_GS"})
+_CONFIRMED_8920W_MODELS = frozenset({"8920W", "8920W_GS", "8476w"})
 _CONFIRMED_6003_MODELS = frozenset({"6003", "6003_GS"})
 _CONFIRMED_THERMOSTAT_MODELS = _CONFIRMED_8920W_MODELS | _CONFIRMED_6003_MODELS
 # Exact models whose readings are reporter-tested as native Celsius (issue 18)
@@ -916,12 +916,16 @@ class ThermostatProfile:
             )
             allowed = _CONFIRMED_8920W_FANS if available else ()
         elif command_type is CommandType.THERMOSTAT_HOLD:
-            available = model_confirmed and any(
-                any(
-                    key in _zone_mapping(record, zone)[1]
-                    for key in ("holdType", "HoldType")
+            available = (
+                model_confirmed
+                and _thermostat_model(record) != "8476w"
+                and any(
+                    any(
+                        key in _zone_mapping(record, zone)[1]
+                        for key in ("holdType", "HoldType")
+                    )
+                    for zone in zones
                 )
-                for zone in zones
             )
             allowed = _CONFIRMED_8920W_HOLDS if available else ()
         elif command_type is CommandType.THERMOSTAT_SETPOINTS:

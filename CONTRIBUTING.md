@@ -59,16 +59,18 @@ Do not test a control that Home Assistant does not advertise. Thermostat
 setpoint writes are available only for two contracts, both with `manage`
 access, native-Celsius values, and exact `heat`/`cool` keys:
 
-- exact `8920W`/`8920W_GS` models with exactly one reported zone, an explicit
+- exact `8920W`/`8920W_GS`/`8476w` models with exactly one reported zone, an explicit
   Fahrenheit thermostat display preference, and Home Assistant configured for
   Fahrenheit;
 - exact `6003`/`6003_GS` models, per reported zone, with an explicit display
   preference and Home Assistant configured for that same unit.
 
-Home Assistant performs display conversion. Celsius-display 8920W devices, a
+The 8476W reuses the 8920W contract; independent real-device verification is
+not recorded in this change. Home Assistant performs display conversion.
+Celsius-display 8920W and 8476W devices, a
 Home Assistant unit system that differs from the thermostat display unit, a
 6003 without an explicit display unit, legacy setpoint aliases, unknown
-models, multi-zone 8920W contracts, incomplete zone contracts, and read-only
+models, multi-zone 8920W or 8476W contracts, incomplete zone contracts, and read-only
 accounts must remain read-only.
 
 For the enabled beta contracts, test only safe values within the reported

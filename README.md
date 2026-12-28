@@ -23,7 +23,7 @@ This project is unofficial and is not affiliated with AprilAire.
 | --- | --- |
 | Platform | Home Assistant custom integration via HACS |
 | Cloud | `aprilaire.io` |
-| Device focus | Capability-matched AprilAire dehumidifiers and beta 8920W and 6003 thermostat support |
+| Device focus | Capability-matched AprilAire dehumidifiers and beta 8920W, 6003, and 8476W thermostat support |
 | Setup style | UI-only config entry |
 | Update model | WebSocket-first with bounded REST fallback |
 | Multi-device support | Yes, across multiple locations on one account |
@@ -99,6 +99,13 @@ rejects the request if both targets changed into the gap or if the other
 target would have to leave its range. A setpoint change made while a schedule
 is active may cause the thermostat to enter a temporary hold until the next
 schedule period.
+
+The exact API model `8476w` also uses the 8920W native-Celsius, mode, fan,
+and setpoint contracts, including the same setpoint restrictions. Its hold
+control is disabled, even if a hold key is reported. The 8920W emergency
+heat and attached-dehumidifier controls may also be offered when their
+required fields are present. These reused contracts have not been independently
+verified on 8476W hardware in this change.
 
 Setpoint writes are also enabled for an exact `6003` or `6003_GS` zone-control
 API model with `manage` access, on every reported zone, when the thermostat
@@ -260,12 +267,12 @@ Depending on device payloads, the integration may expose:
 
 Each supported thermostat creates one `climate` entity per reported zone.
 
-For a confirmed 8920W or 6003 contract and `manage` account access:
+For an 8920W, 6003, or 8476W contract and `manage` account access:
 
 - set HVAC mode to off, heat, cool, or heat/cool auto
 - set fan mode
-- set hold/preset mode when the zone reports the captured hold key
-- on an 8920W, set heat and cool targets when exactly one zone explicitly
+- set hold/preset mode on an 8920W or 6003 when the zone reports the captured hold key
+- on an 8920W or 8476W, set heat and cool targets when exactly one zone explicitly
   reports the Fahrenheit-display/native-Celsius `heat`/`cool` contract and
   Home Assistant is configured for Fahrenheit
 - on a 6003, set heat and cool targets per zone when the display preference is
