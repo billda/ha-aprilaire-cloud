@@ -97,7 +97,7 @@ def test_external_control_target_behavior_remains_explicitly_unknown() -> None:
 
 
 def test_wireless_control_alert_limit_stays_listed_as_unknown() -> None:
-    """Only the target was tested under wireless control (discussion 22)."""
+    """The alert limit is offered under wireless control but not yet tested."""
     from custom_components.aprilaire_cloud.profiles import dehumidifier
 
     evidence = _load_fixture("evidence.json")

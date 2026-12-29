@@ -236,8 +236,58 @@ def test_wireless_control_offers_the_live_confirmed_target() -> None:
     with pytest.raises(CommandValidationError):
         profile.encode_command(record, SetDehumidifierTarget(humidity=39))
 
-    # Only the target was tested in this mode; the alert limit was not.
+
+
+def test_wireless_control_offers_the_untested_alert_limit_as_inferred() -> None:
+    """Discussion 22: the cloud reports the limit and the app offers it.
+
+    No write has been tested under wireless control, so the capability says
+    so, while internal control stays live-confirmed.
+    """
+    wireless = _record(
+        build_hierarchy(),
+        DEVICE_ID,
+        build_initial_messages(control_type="wireless"),
+    )
+    profile = get_profile(wireless.profile_key)
+    assert profile is not None
+    capabilities = profile.capabilities(wireless)
+
+    assert capabilities.entities.number_keys == ("high_humidity",)
+    alert = capabilities.commands[CommandType.DEHUMIDIFIER_HIGH_HUMIDITY_ALERT]
+    assert alert.writable is True
+    assert alert.evidence is EvidenceLevel.INFERRED
+    assert (alert.minimum, alert.maximum) == (40, 90)
+    assert profile.encode_command(
+        wireless, SetHighHumidityAlert(humidity=60)
+    ).payload == {"dehumidifier": {"alertLimits": {"highHum": 60}}}
+    with pytest.raises(CommandValidationError):
+        profile.encode_command(wireless, SetHighHumidityAlert(humidity=39))
+
+    internal = _dehumidifier()
+    internal_alert = profile.capabilities(internal).commands[
+        CommandType.DEHUMIDIFIER_HIGH_HUMIDITY_ALERT
+    ]
+    assert internal_alert.writable is True
+    assert internal_alert.evidence is EvidenceLevel.LIVE_CONFIRMED
+
+
+def test_wireless_control_without_a_reported_alert_limit_has_no_number() -> None:
+    """The number appears only when the cloud reports the nested setting."""
+    messages = build_initial_messages(control_type="wireless")
+    for message in messages:
+        dehumidifier = message.get("dehumidifier")
+        if isinstance(dehumidifier, dict):
+            dehumidifier.pop("alertLimits", None)
+    record = _record(build_hierarchy(), DEVICE_ID, messages)
+    profile = get_profile(record.profile_key)
+    assert profile is not None
+    capabilities = profile.capabilities(record)
+
+    assert capabilities.entities.humidifier_keys == ("dehumidifier",)
     assert capabilities.entities.number_keys == ()
+    with pytest.raises(CommandNotSupportedError):
+        profile.encode_command(record, SetHighHumidityAlert(humidity=60))
     alert = capabilities.commands[CommandType.DEHUMIDIFIER_HIGH_HUMIDITY_ALERT]
     assert alert.writable is False
     with pytest.raises(CommandNotSupportedError):

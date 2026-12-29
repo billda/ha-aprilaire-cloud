@@ -101,12 +101,13 @@ def _capability(
     reason: str,
     minimum: float | None = None,
     maximum: float | None = None,
+    evidence: EvidenceLevel = EvidenceLevel.LIVE_CONFIRMED,
 ) -> CommandCapability:
-    """Build a live-confirmed command capability."""
+    """Build a command capability, live-confirmed unless stated otherwise."""
     access_reason = _write_reason(record)
     return CommandCapability(
         type=command_type,
-        evidence=EvidenceLevel.LIVE_CONFIRMED,
+        evidence=evidence,
         writable=available and access_reason is None,
         unavailable_reason=access_reason or (None if available else reason),
         minimum=minimum,
@@ -264,11 +265,19 @@ class DehumidifierProfile:
             setup.get("scale") == DEHUMIDIFIER_SCALE
             and "drynessSetpoint" not in settings
         )
-        internal_percent = control_type == "internal" and percent_scale
         setpoint_percent = (
             percent_scale
             and isinstance(control_type, str)
             and control_type in _SETPOINT_CONTROL_TYPES
+        )
+        # The high-humidity alert limit is live-confirmed under internal
+        # control (E100W). Under wireless control the cloud reports the same
+        # ``alertLimits.highHum`` field and the official app offers the
+        # setting (discussion 22), but no write has been tested there yet.
+        alert_limit_reported = (
+            setpoint_percent
+            and isinstance(settings.get("alertLimits"), dict)
+            and "highHum" in settings["alertLimits"]
         )
         can_power = (
             record.hierarchy.access == "manage"
@@ -279,12 +288,7 @@ class DehumidifierProfile:
             and setpoint_percent
             and "humiditySetpoint" in settings
         )
-        can_alert = (
-            record.hierarchy.access == "manage"
-            and internal_percent
-            and isinstance(settings.get("alertLimits"), dict)
-            and "highHum" in settings["alertLimits"]
-        )
+        can_alert = record.hierarchy.access == "manage" and alert_limit_reported
 
         sensor_keys = ["current_humidity", "current_temperature"]
         if "remaining" in filter_service:
@@ -353,13 +357,16 @@ class DehumidifierProfile:
             ),
             CommandType.DEHUMIDIFIER_HIGH_HUMIDITY_ALERT: _capability(
                 CommandType.DEHUMIDIFIER_HIGH_HUMIDITY_ALERT,
-                available=internal_percent
-                and isinstance(settings.get("alertLimits"), dict)
-                and "highHum" in settings["alertLimits"],
+                available=alert_limit_reported,
                 record=record,
                 reason="alert_limit_contract_unavailable",
                 minimum=40,
                 maximum=90,
+                evidence=(
+                    EvidenceLevel.LIVE_CONFIRMED
+                    if control_type == "internal"
+                    else EvidenceLevel.INFERRED
+                ),
             ),
         }
         return DeviceCapabilities(
