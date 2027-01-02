@@ -82,6 +82,8 @@ confirms:
 - current fan mode and heat/cool setpoints;
 - separate indoor-temperature, indoor-humidity, heat-setpoint, and
   cool-setpoint sensors;
+- one outdoor, return-air, and leaving-air temperature sensor per thermostat,
+  each only when the thermostat lists that sensor (issue 29);
 - read-only outdoor, equipment, service, and explicitly installed IAQ state
   when reported.
 
