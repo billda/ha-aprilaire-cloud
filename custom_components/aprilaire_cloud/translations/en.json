@@ -98,6 +98,15 @@
       "thermostat_outdoor_humidity": {
         "name": "{zone} outdoor humidity"
       },
+      "outdoor_temperature": {
+        "name": "Outdoor temperature"
+      },
+      "return_air_temperature": {
+        "name": "Return air temperature"
+      },
+      "leaving_air_temperature": {
+        "name": "Leaving air temperature"
+      },
       "thermostat_equipment_status": {
         "name": "{zone} equipment status"
       },

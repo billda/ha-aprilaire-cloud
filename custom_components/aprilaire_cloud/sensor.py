@@ -163,6 +163,10 @@ THERMOSTAT_ZONE_SENSOR_VALUES: dict[
     "hvac_service_remaining": lambda zone: zone.hvac_service_remaining,
 }
 
+THERMOSTAT_AIR_TEMPERATURE_KEYS = frozenset(
+    {"outdoor_temperature", "return_air_temperature", "leaving_air_temperature"}
+)
+
 THERMOSTAT_IAQ_SENSOR_NAMES = {
     "status": "Status",
     "service_remaining": "Service remaining",
@@ -185,6 +189,9 @@ def _thermostat_dynamic_sensor(
         if metric not in THERMOSTAT_ZONE_SENSOR_NAMES:
             return None
         return AprilaireThermostatZoneSensor(coordinator, device_id, zone_key, metric, key)
+
+    if key in THERMOSTAT_AIR_TEMPERATURE_KEYS:
+        return AprilaireThermostatAirTemperatureSensor(coordinator, device_id, key)
 
     iaq_prefix = "iaq_"
     if key.startswith(iaq_prefix):
@@ -328,7 +335,7 @@ def _thermostat_state(normalized: object | None) -> NormalizedThermostatState | 
 
 
 def _thermostat_temperature_unit(
-    zone: NormalizedThermostatZoneState | None,
+    zone: NormalizedThermostatZoneState | NormalizedThermostatState | None,
 ) -> str | None:
     """Return only a confirmed native protocol unit."""
     if zone is not None and zone.temperature_unit == "C":
@@ -396,6 +403,37 @@ class AprilaireThermostatZoneSensor(AprilaireCloudEntity, SensorEntity):
         if self._metric in THERMOSTAT_TEMPERATURE_METRICS and zone.temperature_unit is None:
             return None
         return value_fn(zone)
+
+
+class AprilaireThermostatAirTemperatureSensor(AprilaireCloudEntity, SensorEntity):
+    """One outdoor, return-air, or leaving-air sensor shared by every zone."""
+
+    _attr_device_class = SensorDeviceClass.TEMPERATURE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(
+        self,
+        coordinator: AprilaireCloudDataUpdateCoordinator,
+        device_id: str,
+        key: str,
+    ) -> None:
+        """Initialize the sensor."""
+        self._key = key
+        super().__init__(coordinator, device_id, key)
+        self._attr_translation_key = key
+
+    @property
+    def native_unit_of_measurement(self) -> str | None:
+        """Return only a confirmed native protocol unit."""
+        return _thermostat_temperature_unit(_thermostat_state(self.normalized_state))
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the reading while its unit is known."""
+        normalized = _thermostat_state(self.normalized_state)
+        if normalized is None or normalized.temperature_unit is None:
+            return None
+        return normalized.air_temperatures.get(self._key)
 
 
 class AprilaireThermostatIAQSensor(AprilaireCloudEntity, SensorEntity):
