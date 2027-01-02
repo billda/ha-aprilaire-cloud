@@ -126,6 +126,29 @@ def test_two_zone_6003_gets_one_sensor_per_device() -> None:
     assert [zone.current_temperature for zone in zones.values()] == [23.5, 19.5]
 
 
+@pytest.mark.parametrize(
+    ("pz1", "sz2", "expected"),
+    [
+        # Reported on a two-zone 6003 cooling down after heating (PR 30).
+        ((34.5, "2027-01-02T18:46:28.000Z"), (30.5, "2027-01-02T18:47:45.000Z"), 30.5),
+        ((34.5, "2027-01-02T18:47:45.000Z"), (30.5, "2027-01-02T18:46:28.000Z"), 34.5),
+        ((34.5, None), (30.5, "2027-01-02T18:47:45.000Z"), 30.5),
+    ],
+)
+def test_the_newest_zone_status_supplies_the_reading(pz1, sz2, expected) -> None:
+    sensors = _6003_sensors()
+    record = _record("6003", sensors)
+    payloads = {}
+    for zone, (reading, as_of) in (("PZ1", pz1), ("SZ2", sz2)):
+        sensors[zone][3] = _sensor("leaving-air", reading)
+        payloads[thermostat_status_key_for_zone(zone)] = {
+            **_status(zone, sensors[zone]),
+            "asOf": as_of,
+        }
+    record = replace(record, status_payloads=payloads)
+    assert _readings(record)["leaving_air_temperature"] == expected
+
+
 def test_a_sensor_that_is_not_reporting_has_no_value() -> None:
     sensors = _6003_sensors()
     sensors["PZ1"][3] = _sensor("leaving-air", 99, "missing")
