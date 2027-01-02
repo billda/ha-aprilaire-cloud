@@ -254,11 +254,16 @@ def _normalize_air_temperatures(
 ) -> dict[str, float | None]:
     """Return one reading for each listed device-wide air sensor.
 
-    Every zone status repeats the same physical sensors (issue 29), so the
-    first zone with a reporting entry supplies the value. An entry that is not
-    reporting keeps its sensor without a value.
+    Every zone status repeats the same physical sensors (issue 29), but zones
+    publish at different times. The newest status with a reporting entry
+    supplies the value. An entry that is not reporting keeps its sensor
+    without a value.
     """
-    statuses = [_zone_mapping(record, zone)[2] for zone in zones]
+    statuses = sorted(
+        (_zone_mapping(record, zone)[2] for zone in zones),
+        key=lambda status: str(status.get("asOf") or ""),
+        reverse=True,
+    )
     readings: dict[str, float | None] = {}
     for status in statuses:
         sensors = status.get("tempSensors")
