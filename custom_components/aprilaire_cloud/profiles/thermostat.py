@@ -43,6 +43,11 @@ from .common import (
 
 THERMOSTAT_REPORTING_TYPE = "thermostat"
 THERMOSTAT_ZONES = ("PZ1", "SZ2", "SZ3")
+_AIR_TEMPERATURE_KEYS = {
+    "outdoor": "outdoor_temperature",
+    "return-air": "return_air_temperature",
+    "leaving-air": "leaving_air_temperature",
+}
 THERMOSTAT_ZONE_SETTINGS_KEYS = {
     "PZ1": "thermostatPZ1",
     "SZ2": "thermostatSZ2",
@@ -241,6 +246,37 @@ class NormalizedThermostatState:
     attached_humidifier: NormalizedAttachedHumidifierState | None = None
     attached_dehumidifier: NormalizedAttachedDehumidifierState | None = None
     temperature_unit: str | None = None
+    air_temperatures: dict[str, float | None] = field(default_factory=dict)
+
+
+def _normalize_air_temperatures(
+    record: DeviceRecord, zones: tuple[str, ...]
+) -> dict[str, float | None]:
+    """Return one reading for each listed device-wide air sensor.
+
+    Every zone status repeats the same physical sensors (issue 29), so the
+    first zone with a reporting entry supplies the value. An entry that is not
+    reporting keeps its sensor without a value.
+    """
+    statuses = [_zone_mapping(record, zone)[2] for zone in zones]
+    readings: dict[str, float | None] = {}
+    for status in statuses:
+        sensors = status.get("tempSensors")
+        for sensor in sensors if isinstance(sensors, list) else ():
+            if not isinstance(sensor, dict):
+                continue
+            key = _AIR_TEMPERATURE_KEYS.get(str(sensor.get("type")))
+            if key is None or readings.get(key) is not None:
+                continue
+            readings[key] = (
+                coerce_float(sensor.get("reading"))
+                if sensor.get("status") == "reporting"
+                else None
+            )
+    if any("outdoorTemperature" in status for status in statuses):
+        # The zone sensors already show this value.
+        readings.pop("outdoor_temperature", None)
+    return readings
 
 
 def _zone_dynamic_sensor_keys(
@@ -801,6 +837,7 @@ class ThermostatProfile:
                 record, zones, iaq.get("dehumidifier")
             ),
             temperature_unit=(native_units.pop() if len(native_units) == 1 else None),
+            air_temperatures=_normalize_air_temperatures(record, tuple(zones)),
         )
 
     def _normalize_zone(
@@ -894,6 +931,7 @@ class ThermostatProfile:
         dynamic = []
         for zone in zones:
             dynamic.extend(_zone_dynamic_sensor_keys(record, zone))
+        dynamic.extend(normalized.air_temperatures)
         dynamic.extend(_iaq_dynamic_sensor_keys(record, normalized))
 
         attached = normalized.attached_humidifier
